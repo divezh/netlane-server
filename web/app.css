@@ -85,6 +85,7 @@ dialog{width:min(540px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overfl
 aside{background:var(--sidebar);padding-top:24px}
 nav a{display:flex;align-items:center;gap:10px;padding:10px 12px}
 nav svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+nav svg.nav-solid{width:20px;height:20px;fill:currentColor;stroke:none}
 nav a:hover{background:var(--input)}
 nav a[aria-current=page]{background:var(--selected);color:var(--text)}
 .aside-foot{border-top:1px solid var(--border);padding-top:12px;gap:8px}

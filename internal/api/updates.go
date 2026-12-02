@@ -62,8 +62,13 @@ func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 	out["released_at"] = manifest.Released
 	out["notes"] = manifest.Notes
 	out["notes_url"] = manifest.NotesURL
-	out["available"] = update.Compare(Version, manifest.Version) < 0
-	out["progress"] = s.updateStatus()
+	available := update.Compare(Version, manifest.Version) < 0
+	progress := s.updateStatus()
+	if report, ok := progress.(update.Status); ok && report.Stage == "done" && available {
+		progress = nil
+	}
+	out["available"] = available
+	out["progress"] = progress
 	respond(w, 200, out)
 }
 

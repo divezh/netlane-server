@@ -176,6 +176,25 @@ func TestUpdateProgressReport(t *testing.T) {
 	if p := progress(); p["stage"] != "done" {
 		t.Fatalf("a fresh report must stay on the card: %v", p)
 	}
+	Version = "0.5.19"
+	rec := httptest.NewRecorder()
+	s.updates(rec, httptest.NewRequest("GET", "/api/v1/updates", nil))
+	var card struct {
+		Available bool           `json:"available"`
+		Progress  *update.Status `json:"progress"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &card); err != nil || card.Available || card.Progress == nil || card.Progress.Stage != "done" {
+		t.Fatalf("current version keeps the completion report: %s (%v)", rec.Body.String(), err)
+	}
+	s.fetchManifest = func(context.Context) (update.Manifest, error) {
+		return update.Manifest{Version: "0.5.20"}, nil
+	}
+	rec = httptest.NewRecorder()
+	card.Progress = nil
+	s.updates(rec, httptest.NewRequest("GET", "/api/v1/updates?force=1", nil))
+	if err := json.Unmarshal(rec.Body.Bytes(), &card); err != nil || !card.Available || card.Progress != nil {
+		t.Fatalf("a completed update must not hide a new release: %s (%v)", rec.Body.String(), err)
+	}
 	write(update.ReportFile, fmt.Sprintf(`{"stage":"done","percent":100,"message":"Готово","at":%d}`, now-3600))
 	if p := progress(); p != nil {
 		t.Fatalf("an old report must be cleared: %v", p)
