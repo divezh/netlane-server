@@ -221,10 +221,16 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 			return err
 		}
 	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM node_presence WHERE node_id=?", nodeID); err != nil {
+		return err
+	}
 	for _, p := range r.Presence {
 		seen, ok := normalTime(p.LastSeenAt)
 		if !ok {
 			continue
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO node_presence(node_id,user_id) SELECT ?,id FROM users WHERE id=?", nodeID, p.UserID); err != nil {
+			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO presence(user_id,last_seen_at,last_ip) SELECT id,?,? FROM users WHERE id=?
  ON CONFLICT(user_id) DO UPDATE SET last_seen_at=excluded.last_seen_at, last_ip=CASE WHEN excluded.last_ip='' THEN presence.last_ip ELSE excluded.last_ip END
@@ -238,6 +244,26 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 		}
 	}
 	return tx.Commit()
+}
+
+// ActiveNodeNames lists locations from each node's latest presence snapshot.
+func (s *Store) ActiveNodeNames(ctx context.Context, since time.Time) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.user_id, COALESCE(NULLIF(n.name,''),n.domain)
+ FROM node_presence p JOIN nodes n ON n.id=p.node_id
+ WHERE n.last_seen_at >= ? ORDER BY n.name,n.domain,n.id`, since.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	active := make(map[string][]string)
+	for rows.Next() {
+		var userID, name string
+		if err := rows.Scan(&userID, &name); err != nil {
+			return nil, err
+		}
+		active[userID] = append(active[userID], name)
+	}
+	return active, rows.Err()
 }
 
 // NodeUserStates maps each user id to the revisions nodes confirmed for it.

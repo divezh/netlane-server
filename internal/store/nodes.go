@@ -209,7 +209,7 @@ func (s *Store) DeleteNode(ctx context.Context, actor, id string) error {
 	if n, _ := result.RowsAffected(); n != 1 {
 		return sql.ErrNoRows
 	}
-	for _, table := range []string{"node_user_state", "node_commands", "node_usage"} {
+	for _, table := range []string{"node_user_state", "node_presence", "node_commands", "node_usage"} {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE node_id=?", id); err != nil {
 			return err
 		}

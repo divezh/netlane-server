@@ -156,8 +156,9 @@ type locations struct {
 
 type userView struct {
 	store.User
-	Locations *locations `json:"locations,omitempty"`
-	Group     *groupRef  `json:"group,omitempty"`
+	Locations   *locations `json:"locations,omitempty"`
+	Group       *groupRef  `json:"group,omitempty"`
+	ActiveNodes []string   `json:"active_nodes,omitempty"`
 }
 
 // usersWithLocations adds, when nodes exist, on how many locations each user is applied.
@@ -213,8 +214,13 @@ func (s *Server) usersWithLocations(ctx context.Context) ([]userView, error) {
 		return nil, err
 	}
 	live := map[string]bool{}
+	now := time.Now()
+	active, err := s.db.ActiveNodeNames(ctx, now.Add(-NodeOnline))
+	if err != nil {
+		return nil, err
+	}
 	for _, n := range nodes {
-		live[n.ID] = online(n, time.Now())
+		live[n.ID] = online(n, now)
 	}
 	for _, u := range users {
 		ref, allowedNodes := allowed(u.ID)
@@ -231,7 +237,7 @@ func (s *Server) usersWithLocations(ctx context.Context) ([]userView, error) {
 				l.Applied++
 			}
 		}
-		views = append(views, userView{User: u, Locations: l, Group: ref})
+		views = append(views, userView{User: u, Locations: l, Group: ref, ActiveNodes: active[u.ID]})
 	}
 	return views, nil
 }

@@ -129,7 +129,7 @@ func (s *Store) Delete(ctx context.Context, actor, id string, expected int64) er
 	if _, err = tx.ExecContext(ctx, "DELETE FROM presence WHERE user_id=?", id); err != nil {
 		return err
 	}
-	for _, table := range []string{"distributed_users", "node_user_state", "node_usage", "subscriptions", "user_groups"} {
+	for _, table := range []string{"distributed_users", "node_user_state", "node_presence", "node_usage", "subscriptions", "user_groups"} {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE user_id=?", id); err != nil {
 			return err
 		}

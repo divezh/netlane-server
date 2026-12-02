@@ -9,6 +9,7 @@ func migrate(db *sql.DB) error {
  CREATE TABLE IF NOT EXISTS nodes(id TEXT PRIMARY KEY, name TEXT NOT NULL, country TEXT NOT NULL, domain TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL DEFAULT '', applied_revision INTEGER NOT NULL DEFAULT 0, endpoint_version TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS node_invites(code_hash TEXT PRIMARY KEY, expires_at TEXT NOT NULL, used_at TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS node_user_state(node_id TEXT NOT NULL, user_id TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(node_id,user_id));
+ CREATE TABLE IF NOT EXISTS node_presence(node_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY(node_id,user_id));
  CREATE TABLE IF NOT EXISTS node_commands(id INTEGER PRIMARY KEY, node_id TEXT NOT NULL, kind TEXT NOT NULL, username TEXT NOT NULL, created_at TEXT NOT NULL, acked_at TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS node_usage(node_id TEXT NOT NULL, user_id TEXT NOT NULL, month TEXT NOT NULL, upload_bytes INTEGER NOT NULL, download_bytes INTEGER NOT NULL, PRIMARY KEY(node_id,user_id,month));
  CREATE TABLE IF NOT EXISTS subscriptions(user_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, token_sealed TEXT NOT NULL, created_at TEXT NOT NULL);

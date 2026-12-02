@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -226,5 +227,20 @@ func TestNodeReportStatesUsagePresence(t *testing.T) {
 	}
 	if nodes[0].LastSeenAt != "2026-11-04T12:00:00Z" || nodes[0].AppliedRevision != 3 || nodes[0].EndpointVersion != "1.2" {
 		t.Fatalf("node %+v", nodes[0])
+	}
+	active, err := s.ActiveNodeNames(ctx, now.Add(-time.Minute))
+	if err != nil || !slices.Equal(active[u.ID], []string{"one", "two"}) {
+		t.Fatalf("simultaneous locations: %v, %v", active, err)
+	}
+	if err := s.RecordNodeReport(ctx, n1.ID, NodeReport{}, now); err != nil {
+		t.Fatal(err)
+	}
+	active, err = s.ActiveNodeNames(ctx, now)
+	if err != nil || !slices.Equal(active[u.ID], []string{"two"}) {
+		t.Fatalf("after disconnect: %v, %v", active, err)
+	}
+	active, err = s.ActiveNodeNames(ctx, now.Add(time.Second))
+	if err != nil || len(active) != 0 {
+		t.Fatalf("stale locations: %v, %v", active, err)
 	}
 }

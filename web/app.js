@@ -73,9 +73,9 @@ function connectionsWord(n){const t=n%100,o=n%10;return t>10&&t<20?'трансп
 function tokensWord(n){const t=n%100,o=n%10;return t>10&&t<20?'токенов':o===1?'токен':o>=2&&o<=4?'токена':'токенов';}
 function ago(iso){const s=Math.max(0,(Date.now()-new Date(iso).getTime())/1000);if(s<90)return 'только что';const m=Math.round(s/60);if(m<60)return `${m} мин назад`;const h=Math.round(m/60);if(h<24)return `${h} ч назад`;const d=Math.round(h/24);return d<31?`${d} дн назад`:new Date(iso).toLocaleDateString('ru-RU');}
 function liveIP(user){const row=state.metrics?.clients.find(x=>x.username===user.username&&x.sessions>0&&x.ip);return row?row.ip:'';}
-function isOnline(user){const m=metricsFor(user);return !!(m&&m.sessions>0);}
+function isOnline(user){return !!(user.active_nodes?.length || metricsFor(user)?.sessions>0);}
 function presenceCell(u,m){const seen=u.last_seen_at?`<small title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">`:'<small>';if(m&&m.sessions>0){const ip=liveIP(u)||u.last_ip;return `<span class="ok">В сети</span><small>${ip?escapeHTML(ip)+' · ':''}${number(m.sessions)} ${connectionsWord(m.sessions)}</small>`;}if(!state.metrics)return u.last_seen_at?`<span class="muted">Нет данных</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`:'<span class="muted">Нет данных</span>';if(!u.last_seen_at)return '<span class="muted">Не в сети</span><small>Ещё не подключался</small>';return `<span class="muted">Не в сети</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`;}
-function userStatus(u){const t=trafficFor(u);if(t&&t.limit&&t.used>=t.limit)return{k:'exhausted',label:'Квота исчерпана',cls:'st-exhausted'};if(u.policy.expires_at&&new Date(u.policy.expires_at).getTime()<=Date.now())return{k:'expired',label:'Срок истёк',cls:'st-expired'};if(!u.policy.enabled)return{k:'disabled',label:'Отключён',cls:'st-off'};if(isOnline(u))return{k:'online',label:'В сети',cls:'st-online'};if(u.last_seen_at)return{k:'offline',label:'Не в сети',cls:'st-off'};return{k:'never',label:'Ни разу не подключался',cls:'st-never'};}function lastSeenCell(u,m){if(m&&m.sessions>0)return '<span class="ok">сейчас</span>';if(!u.last_seen_at)return '<span class="muted">—</span>';return `<span title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">${escapeHTML(ago(u.last_seen_at))}</span>`;}
+function userStatus(u){const t=trafficFor(u);if(t&&t.limit&&t.used>=t.limit)return{k:'exhausted',label:'Квота исчерпана',cls:'st-exhausted'};if(u.policy.expires_at&&new Date(u.policy.expires_at).getTime()<=Date.now())return{k:'expired',label:'Срок истёк',cls:'st-expired'};if(!u.policy.enabled)return{k:'disabled',label:'Отключён',cls:'st-off'};if(isOnline(u))return{k:'online',label:'В сети',cls:'st-online'};if(u.last_seen_at)return{k:'offline',label:'Не в сети',cls:'st-off'};return{k:'never',label:'Ни разу не подключался',cls:'st-never'};}function lastSeenCell(u,m){if(u.active_nodes?.length || m?.sessions>0)return '<span class="ok">сейчас</span>';if(!u.last_seen_at)return '<span class="muted">—</span>';return `<span title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">${escapeHTML(ago(u.last_seen_at))}</span>`;}
 function flagImage(country){if(!/^[A-Za-z]{2}$/.test(country||''))return '';const points=[...country.toUpperCase()].map(c=>(0x1F1E6+c.charCodeAt(0)-65).toString(16)).join('-');return `<img class="flag flag-emoji" src="/twemoji/${points}.svg" alt="" width="20" height="20" loading="lazy">`;}
 function usageCell(u){
   const t=trafficFor(u), m=metricsFor(u), used=t?t.used:(m?m.inbound+m.outbound:null);
@@ -87,7 +87,18 @@ function usageCell(u){
   const pct=Math.min(100,Math.round(used/t.limit*100)),cls=pct>=100?'full':pct>=80?'warn':'';
   return `<div class="usage"><div class="usage-top"><span class="used">${bytes(used)}</span><span class="pct">${pct}%</span></div><div class="usage-bar"><i class="${cls}" data-css="width:${pct}%"></i></div><div class="usage-limit">из ${bytes(t.limit)}</div></div>`;
 }
-function connectionCell(u,m){const live=!!(m&&m.sessions>0),ip=(live?liveIP(u):'')||u.last_ip,country=(m&&m.country)||'';const address=ip?`<span class="connection">${flagImage(country)}<span class="ip">${escapeHTML(ip)}</span></span>`:'';const note=live?`<small>${number(m.sessions)} ${connectionsWord(m.sessions)}</small>`:'';return address+note||'<span class="muted">—</span>';}
+function connectionCell(u,m){
+  const local=m?.sessions>0;
+  const ip=(local && liveIP(u)) || u.last_ip;
+  const lines=[];
+  if(local){
+    const name=state.info?.server_name || state.status?.domain || 'Главный сервер';
+    lines.push(`<small>${escapeHTML(name)} · ${number(m.sessions)} ${connectionsWord(m.sessions)}</small>`);
+  }
+  for(const name of u.active_nodes || [])lines.push(`<small>${escapeHTML(name)}</small>`);
+  const address=ip?`<span class="connection">${flagImage(m?.country || '')}<span class="ip">${escapeHTML(ip)}</span></span>`:'';
+  return address + lines.join('') || '<span class="muted">—</span>';
+}
 function bulkBarContent(){const groups=state.groups?.groups||[];return `<div class="bulk-bar"><span class="count">Выбрано ${state.selected.size}</span><span class="spacer"></span><label class="sr-only" for="bulk-group">Группа для перевода</label><select id="bulk-group" aria-label="Группа для перевода">${groups.map(g=>`<option value="${escapeHTML(g.id)}">${escapeHTML(g.name)}</option>`).join('')}</select><button data-bulk="move">Перевести</button><button data-bulk="block">Заблокировать</button><button data-bulk="unblock">Разблокировать</button><button class="danger" data-bulk="delete">Удалить</button><button class="ghost" data-bulk="clear">Снять выбор</button></div>`;}
 function refreshBulkBar(){const holder=$('user-list');if(!holder)return;const bar=holder.querySelector('.bulk-bar');if(!state.selected.size){if(bar)bar.remove();}else if(bar)bar.outerHTML=bulkBarContent();else holder.insertAdjacentHTML('afterbegin',bulkBarContent());const all=$('select-all');if(all){const boxes=[...holder.querySelectorAll('[data-select]')];all.checked=boxes.length>0&&boxes.every(b=>b.checked);all.indeterminate=!all.checked&&boxes.some(b=>b.checked);}}
 function openRowMenu(button,user){closeRowMenu();const pending=policyStatus(user)[0]==='Не применено';const menu=document.createElement('div');menu.className='row-menu';menu.setAttribute('role','menu');menu.dataset.user=user.id;menu.innerHTML=`<button role="menuitem" data-action="edit" data-id="${escapeHTML(user.id)}">Изменить</button><button role="menuitem" data-action="disconnect" data-id="${escapeHTML(user.id)}">Отключить соединения</button><button role="menuitem" data-menu-subscription="${escapeHTML(user.id)}">Скопировать ссылку подписки</button><button role="menuitem" data-action="apply" data-id="${escapeHTML(user.id)}"${pending?'':' disabled'}>Применить политику</button>`;document.body.appendChild(menu);const box=button.getBoundingClientRect();menu.style.top=Math.min(box.bottom+6,innerHeight-menu.offsetHeight-8)+'px';menu.style.left=Math.max(8,Math.min(box.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+'px';button.setAttribute('aria-expanded','true');}
@@ -264,7 +275,7 @@ function overviewTabs(){
 }
 function networkView(){
   const nodes=state.nodes?.nodes||[],metrics=state.metrics,info=state.info;
-  const onlineUsers=metrics?state.users.filter(isOnline).length:null;
+  const onlineUsers=metrics?state.users.filter(u=>metricsFor(u)?.sessions>0).length:null;
   const sessions=metrics?metrics.clients.reduce((sum,client)=>sum+client.sessions,0):null;
   const rows=[{
     id:'main',name:info?.server_name||state.status?.domain||'Главный сервер',domain:state.status?.domain||'—',
