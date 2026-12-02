@@ -147,12 +147,20 @@ func Notes(body string) string {
 // Fetch asks GitHub for the latest release. Only api.github.com is asked, without redirects: the
 // answer decides what gets installed as root.
 func Fetch(ctx context.Context, client *http.Client, channel string) (Manifest, error) {
+	data, err := fetchRelease(ctx, client, channel)
+	if err != nil {
+		return Manifest{}, err
+	}
+	return Parse(data)
+}
+
+func fetchRelease(ctx context.Context, client *http.Client, channel string) ([]byte, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 8 * time.Second}
 	}
 	u, err := url.Parse(channel)
 	if err != nil || u.Scheme != "https" || u.Host != "api.github.com" {
-		return Manifest{}, fmt.Errorf("%w: channel must be https on api.github.com", ErrChannel)
+		return nil, fmt.Errorf("%w: channel must be https on api.github.com", ErrChannel)
 	}
 	copied := *client
 	copied.CheckRedirect = func(*http.Request, []*http.Request) error {
@@ -160,23 +168,23 @@ func Fetch(ctx context.Context, client *http.Client, channel string) (Manifest, 
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", channel, nil)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("%w: %v", ErrChannel, err)
+		return nil, fmt.Errorf("%w: %v", ErrChannel, err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	resp, err := copied.Do(req)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("%w: %v", ErrChannel, err)
+		return nil, fmt.Errorf("%w: %v", ErrChannel, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Manifest{}, fmt.Errorf("%w: HTTP %d", ErrChannel, resp.StatusCode)
+		return nil, fmt.Errorf("%w: HTTP %d", ErrChannel, resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRelease+1))
 	if err != nil {
-		return Manifest{}, fmt.Errorf("%w: %v", ErrChannel, err)
+		return nil, fmt.Errorf("%w: %v", ErrChannel, err)
 	}
-	return Parse(data)
+	return data, nil
 }
 
 // Status is the updater's own report: which step it is on and how far it got. The console

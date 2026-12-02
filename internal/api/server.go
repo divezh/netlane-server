@@ -73,7 +73,10 @@ type Server struct {
 	// instantStart: the path unit that starts an update at once is installed (0.5.19+).
 	instantStart func() bool
 	// reportDir is where the root updater writes its progress (update.ReportDir); tests set their own.
-	reportDir string
+	reportDir       string
+	clientReleaseMu sync.Mutex
+	clientVersion   string
+	clientCheckedAt time.Time
 }
 
 // New builds the panel. hub wakes nodes on changes; nil makes a private one (tests, no nodes).
@@ -129,6 +132,7 @@ func New(cfg config.Config, db *store.Store, hub *Hub) (http.Handler, error) {
 	mux.Handle("GET /api/v1/diagnostics", s.auth(http.HandlerFunc(s.diagnostics)))
 	mux.Handle("GET /api/v1/statistics", s.auth(http.HandlerFunc(s.statistics)))
 	mux.Handle("GET /api/v1/info", s.auth(http.HandlerFunc(s.info)))
+	mux.Handle("GET /api/v1/client-release", s.auth(http.HandlerFunc(s.clientRelease)))
 	mux.Handle("GET /api/v1/updates", s.auth(http.HandlerFunc(s.updates)))
 	mux.Handle("POST /api/v1/updates/apply", s.auth(http.HandlerFunc(s.applyUpdate)))
 	mux.Handle("PUT /api/v1/server", s.auth(http.HandlerFunc(s.updateServer)))
