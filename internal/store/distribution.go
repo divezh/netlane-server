@@ -43,6 +43,14 @@ type PresenceRow struct {
 	UserID     string `json:"user_id"`
 	LastSeenAt string `json:"last_seen_at"`
 	LastIP     string `json:"last_ip,omitempty"`
+	Sessions   uint64 `json:"sessions,omitempty"`
+}
+
+type NodePresence struct {
+	NodeID   string `json:"node_id"`
+	Name     string `json:"name"`
+	IP       string `json:"ip,omitempty"`
+	Sessions uint64 `json:"sessions,omitempty"`
 }
 
 // NodeReport is what a node sends with every sync.
@@ -229,7 +237,12 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 		if !ok {
 			continue
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO node_presence(node_id,user_id) SELECT ?,id FROM users WHERE id=?", nodeID, p.UserID); err != nil {
+		if p.Sessions > 10000000 {
+			p.Sessions = 0
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO node_presence(node_id,user_id,ip,sessions) SELECT ?,id,?,? FROM users WHERE id=?
+ ON CONFLICT(node_id,user_id) DO UPDATE SET ip=CASE WHEN node_presence.ip='' THEN excluded.ip ELSE node_presence.ip END,
+ sessions=MAX(node_presence.sessions,excluded.sessions)`, nodeID, p.LastIP, p.Sessions, p.UserID); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO presence(user_id,last_seen_at,last_ip) SELECT id,?,? FROM users WHERE id=?
@@ -246,22 +259,23 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 	return tx.Commit()
 }
 
-// ActiveNodeNames lists locations from each node's latest presence snapshot.
-func (s *Store) ActiveNodeNames(ctx context.Context, since time.Time) (map[string][]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.user_id, COALESCE(NULLIF(n.name,''),n.domain)
+// ActiveNodePresence lists connections from each node's latest presence snapshot.
+func (s *Store) ActiveNodePresence(ctx context.Context, since time.Time) (map[string][]NodePresence, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.user_id, n.id, COALESCE(NULLIF(n.name,''),n.domain), p.ip, p.sessions
  FROM node_presence p JOIN nodes n ON n.id=p.node_id
  WHERE n.last_seen_at >= ? ORDER BY n.name,n.domain,n.id`, since.UTC().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	active := make(map[string][]string)
+	active := make(map[string][]NodePresence)
 	for rows.Next() {
-		var userID, name string
-		if err := rows.Scan(&userID, &name); err != nil {
+		var userID string
+		var connection NodePresence
+		if err := rows.Scan(&userID, &connection.NodeID, &connection.Name, &connection.IP, &connection.Sessions); err != nil {
 			return nil, err
 		}
-		active[userID] = append(active[userID], name)
+		active[userID] = append(active[userID], connection)
 	}
 	return active, rows.Err()
 }

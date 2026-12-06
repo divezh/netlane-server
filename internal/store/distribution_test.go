@@ -188,7 +188,7 @@ func TestNodeReportStatesUsagePresence(t *testing.T) {
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	r1 := NodeReport{Revision: 3, EndpointVersion: "1.2", Users: []UserRevision{{ID: u.ID, Revision: 1}},
 		Usage:    []UsageRow{{UserID: u.ID, Month: "2026-11", UploadBytes: 10, DownloadBytes: 100}},
-		Presence: []PresenceRow{{UserID: u.ID, LastSeenAt: "2026-11-04T11:59:00Z", LastIP: "203.0.113.5"}}}
+		Presence: []PresenceRow{{UserID: u.ID, LastSeenAt: "2026-11-04T11:59:00Z", LastIP: "203.0.113.5", Sessions: 2}}}
 	if err := s.RecordNodeReport(ctx, n1.ID, r1, now); err != nil {
 		t.Fatal(err)
 	}
@@ -228,18 +228,20 @@ func TestNodeReportStatesUsagePresence(t *testing.T) {
 	if nodes[0].LastSeenAt != "2026-11-04T12:00:00Z" || nodes[0].AppliedRevision != 3 || nodes[0].EndpointVersion != "1.2" {
 		t.Fatalf("node %+v", nodes[0])
 	}
-	active, err := s.ActiveNodeNames(ctx, now.Add(-time.Minute))
-	if err != nil || !slices.Equal(active[u.ID], []string{"one", "two"}) {
+	first := NodePresence{NodeID: n1.ID, Name: "one", IP: "203.0.113.5", Sessions: 2}
+	second := NodePresence{NodeID: n2.ID, Name: "two", IP: "198.51.100.9"}
+	active, err := s.ActiveNodePresence(ctx, now.Add(-time.Minute))
+	if err != nil || !slices.Equal(active[u.ID], []NodePresence{first, second}) {
 		t.Fatalf("simultaneous locations: %v, %v", active, err)
 	}
 	if err := s.RecordNodeReport(ctx, n1.ID, NodeReport{}, now); err != nil {
 		t.Fatal(err)
 	}
-	active, err = s.ActiveNodeNames(ctx, now)
-	if err != nil || !slices.Equal(active[u.ID], []string{"two"}) {
+	active, err = s.ActiveNodePresence(ctx, now)
+	if err != nil || !slices.Equal(active[u.ID], []NodePresence{second}) {
 		t.Fatalf("after disconnect: %v, %v", active, err)
 	}
-	active, err = s.ActiveNodeNames(ctx, now.Add(time.Second))
+	active, err = s.ActiveNodePresence(ctx, now.Add(time.Second))
 	if err != nil || len(active) != 0 {
 		t.Fatalf("stale locations: %v, %v", active, err)
 	}

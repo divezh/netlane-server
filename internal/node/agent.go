@@ -185,7 +185,7 @@ func (a *Agent) Run(ctx context.Context) error {
 func (a *Agent) report(ctx context.Context) store.NodeReport {
 	r := store.NodeReport{Revision: a.revision, Acked: a.acked, EndpointVersion: a.Version}
 	var counters map[string]store.Counter
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	connections := 0
 	state, err := a.Control.Status(ctx)
 	if err != nil {
@@ -225,13 +225,18 @@ func (a *Agent) report(ctx context.Context) store.NodeReport {
 				counter.Upload += c.Inbound
 				counters[c.Username] = counter
 				if id := ids[c.Username]; id != "" && c.Sessions > 0 {
-					seen[c.Username] = true
 					connections += int(c.Sessions)
-					p := store.PresenceRow{UserID: id, LastSeenAt: stamp}
-					if c.IP != nil {
+					index, exists := seen[id]
+					if !exists {
+						index = len(r.Presence)
+						seen[id] = index
+						r.Presence = append(r.Presence, store.PresenceRow{UserID: id, LastSeenAt: stamp})
+					}
+					p := &r.Presence[index]
+					p.Sessions += c.Sessions
+					if p.LastIP == "" && c.IP != nil {
 						p.LastIP = *c.IP
 					}
-					r.Presence = append(r.Presence, p)
 				}
 			}
 		}

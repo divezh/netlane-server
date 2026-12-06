@@ -53,6 +53,7 @@ const routes = {
   '/nodes': () => ({nodes,users_revision:1}),
   '/groups': () => ({groups,default_id:'all'}),
   '/updates': () => ({current:'0.5.16',can_apply:false,reachable:true,latest:'0.5.16',available:false}),
+  '/client-release': () => null,
   '/usage': () => ({month:'2026-11',months:['2026-11'],totals:{charged_bytes:2,
     download_bytes:1,upload_bytes:1},main_bytes:2,
     records:users.map(u=>({user_id:u.id,charged_bytes:1}))})
@@ -75,7 +76,7 @@ await page.route('**/*', async route => {
   const file = path.resolve(root,relative);
   assert.ok(file.startsWith(root), 'Static path outside web directory');
   const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css',
-    '.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2'};
+    '.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2','.svg':'image/svg+xml'};
   return route.fulfill({body:readFileSync(file),contentType:types[path.extname(file)]});
 });
 
@@ -206,23 +207,48 @@ try {
   assert.equal(accent,'#22d3e6');
 
   // Location selection must never display main's metrics as the node's metrics.
-  nodes=[{id:'wars',name:'Warsaw',domain:'wars.example.com',online:true}];
+  nodes=[{id:'wars',name:'Warsaw',domain:'wars.example.com',country:'PL',online:true},
+    {id:'wars-backup',name:'Warsaw',domain:'backup.example.com',online:true}];
+  users[0].active_nodes=['Warsaw'];
+  users[0].node_connections=[{node_id:'wars-backup',name:'Warsaw',ip:'203.0.113.8',country:'DE',sessions:1}];
+  users[1].active_nodes=['Warsaw'];
+  users[1].node_connections=[{node_id:'wars',name:'Warsaw',ip:'203.0.113.7',country:'BY',sessions:3}];
+  clients = [{username:'employee',sessions:2,ip:'198.51.100.10',country:'US',inbound:15360,outbound:30720}];
   await page.evaluate(()=>load());
   // The location picker is a button with a popover, not a select.
   await page.locator('#statistics-location-button').click();
   await page.locator('[data-statistics-location="wars"]').click();
   for(let i=0;i<100;i++){if(await page.evaluate(()=>!state.loading&&state.statistics?.scope==='wars'))break;await new Promise(r=>setTimeout(r,20));}
-  assert.equal(await page.locator('.statistics-metrics .stat').first().locator('.value').textContent(),'4');
+  const nodeCard=page.locator('.statistics-metrics .stat').first();
+  assert.equal(await nodeCard.locator('.value').textContent(),'1');
+  assert.equal(await nodeCard.locator('small').textContent(),'3 транспортных соединения');
+  assert.equal(await page.locator('#statistics-location-button .flag-emoji').getAttribute('src'),'/twemoji/1f1f5-1f1f1.svg');
   assert.equal(await page.locator('.statistics-metrics .stat').nth(2).locator('.value').textContent(),'67%');
   assert.equal(await page.locator('.client-statistics').count(),0);
   assert.equal(await page.locator('.overview-live-details').count(),0);
   assert.match(await page.locator('.statistics-controls').textContent(),/Warsaw/);
+  await nodeCard.click();
+  await page.waitForURL('**/#users/online/wars');
+  assert.equal(await page.locator('#user-filter').inputValue(),'online');
+  assert.equal(await page.locator('.user-check[data-select]').count(),1);
+  assert.equal(await page.locator('.user-check[data-select]').getAttribute('data-select'),'u1');
+  assert.match(await page.locator('#user-count').textContent(),/Warsaw/);
+  const nodeCell=page.locator('td[data-label="Подключение"]');
+  assert.equal(await nodeCell.locator('.ip').textContent(),'203.0.113.7');
+  assert.equal(await nodeCell.locator('.flag-emoji').getAttribute('src'),'/twemoji/1f1e7-1f1fe.svg');
+  assert.match(await nodeCell.textContent(),/3 транспортных соединения/);
+  await page.evaluate(()=>load());
+  assert.equal(await page.locator('.user-check[data-select]').count(),1);
+  await page.goBack();
+  await nodeCard.waitFor();
   await page.evaluate(()=>scrollTo(0,0));
   await page.screenshot({path:path.join(output,'overview-node-warsaw.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   nodes[0].online=false;await page.evaluate(()=>load());
   assert.equal(await page.locator('.statistics-metrics .stat').first().locator('.value').textContent(),'—');
+  assert.equal(await page.locator('.statistics-metrics .online-link').count(),0);
+  for(const user of users){delete user.active_nodes;delete user.node_connections;}
   nodes=[];await page.evaluate(()=>load());
   assert.equal(await page.evaluate(()=>state.statisticsNode),'main');
   await page.setViewportSize({width:1440,height:1000});

@@ -156,9 +156,15 @@ type locations struct {
 
 type userView struct {
 	store.User
-	Locations   *locations `json:"locations,omitempty"`
-	Group       *groupRef  `json:"group,omitempty"`
-	ActiveNodes []string   `json:"active_nodes,omitempty"`
+	Locations       *locations       `json:"locations,omitempty"`
+	Group           *groupRef        `json:"group,omitempty"`
+	ActiveNodes     []string         `json:"active_nodes,omitempty"`
+	NodeConnections []nodeConnection `json:"node_connections,omitempty"`
+}
+
+type nodeConnection struct {
+	store.NodePresence
+	Country string `json:"country,omitempty"`
 }
 
 // usersWithLocations adds, when nodes exist, on how many locations each user is applied.
@@ -215,7 +221,7 @@ func (s *Server) usersWithLocations(ctx context.Context) ([]userView, error) {
 	}
 	live := map[string]bool{}
 	now := time.Now()
-	active, err := s.db.ActiveNodeNames(ctx, now.Add(-NodeOnline))
+	active, err := s.db.ActiveNodePresence(ctx, now.Add(-NodeOnline))
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +243,12 @@ func (s *Server) usersWithLocations(ctx context.Context) ([]userView, error) {
 				l.Applied++
 			}
 		}
-		views = append(views, userView{User: u, Locations: l, Group: ref, ActiveNodes: active[u.ID]})
+		view := userView{User: u, Locations: l, Group: ref}
+		for _, presence := range active[u.ID] {
+			view.ActiveNodes = append(view.ActiveNodes, presence.Name)
+			view.NodeConnections = append(view.NodeConnections, nodeConnection{NodePresence: presence, Country: s.geo.Country(presence.IP)})
+		}
+		views = append(views, view)
 	}
 	return views, nil
 }

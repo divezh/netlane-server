@@ -36,5 +36,22 @@ func migrate(db *sql.DB) error {
  INSERT OR IGNORE INTO user_groups(user_id,group_id) SELECT id,'all' FROM users WHERE id NOT IN(SELECT user_id FROM user_groups);
  DELETE FROM user_groups WHERE user_id NOT IN(SELECT id FROM users);
  COMMIT;`)
-	return err
+	if err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var columns int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM pragma_table_info('node_presence') WHERE name='ip'").Scan(&columns); err != nil {
+		return err
+	}
+	if columns == 0 {
+		if _, err := tx.Exec("ALTER TABLE node_presence ADD COLUMN ip TEXT NOT NULL DEFAULT ''; ALTER TABLE node_presence ADD COLUMN sessions INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

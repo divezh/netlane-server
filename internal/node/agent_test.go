@@ -201,6 +201,10 @@ func TestAgentEndToEnd(t *testing.T) {
 	}
 	m := newMem()
 	a := &Agent{MainURL: main.URL + "/" + prefix, Token: token, StatePath: filepath.Join(t.TempDir(), "node.state"), Control: m, HTTP: main.Client()}
+	address := "203.0.113.12"
+	a.Clients = func(context.Context) ([]endpoint.Client, error) {
+		return []endpoint.Client{{Username: "alice", Sessions: 1}, {Username: "alice", Sessions: 2, IP: &address}}, nil
+	}
 	a.Resources = func() store.Resources { cpu := 26.; return store.Resources{CPU: &cpu, Cores: 4} }
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
@@ -208,6 +212,17 @@ func TestAgentEndToEnd(t *testing.T) {
 	waitFor(t, func() bool {
 		report, err := db.LocationStatistics(ctx, nodeID, time.Now(), time.Hour, time.Now().UTC().Format("2006-01-02"))
 		return err == nil && report.Latest != nil && report.Latest.CPU != nil && *report.Latest.CPU == 26 && report.Latest.Cores == 4
+	})
+	waitFor(t, func() bool {
+		active, err := db.ActiveNodePresence(ctx, time.Now().Add(-api.NodeOnline))
+		if err != nil || len(active) != 1 {
+			return false
+		}
+		for _, connections := range active {
+			return len(connections) == 1 && connections[0].NodeID == nodeID &&
+				connections[0].IP == address && connections[0].Sessions == 3
+		}
+		return false
 	})
 	// The owner's BitTorrent choice reaches the node with the next sync (on by default).
 	blocking := func() *bool { m.mu.Lock(); defer m.mu.Unlock(); return m.blockBitTorrent }

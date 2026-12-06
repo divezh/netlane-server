@@ -72,7 +72,10 @@ function metricsFor(user){if(!state.metrics)return null;const rows=state.metrics
 function connectionsWord(n){const t=n%100,o=n%10;return t>10&&t<20?'транспортных соединений':o===1?'транспортное соединение':o>=2&&o<=4?'транспортных соединения':'транспортных соединений';}
 function tokensWord(n){const t=n%100,o=n%10;return t>10&&t<20?'токенов':o===1?'токен':o>=2&&o<=4?'токена':'токенов';}
 function ago(iso){const s=Math.max(0,(Date.now()-new Date(iso).getTime())/1000);if(s<90)return 'только что';const m=Math.round(s/60);if(m<60)return `${m} мин назад`;const h=Math.round(m/60);if(h<24)return `${h} ч назад`;const d=Math.round(h/24);return d<31?`${d} дн назад`:new Date(iso).toLocaleDateString('ru-RU');}
-function liveIP(user){const row=state.metrics?.clients.find(x=>x.username===user.username&&x.sessions>0&&x.ip);return row?row.ip:'';}
+function liveClient(user){return state.metrics?.clients.find(x=>x.username===user.username&&x.sessions>0&&x.ip);}
+function liveIP(user){return liveClient(user)?.ip||'';}
+function nodeConnection(user,id){return user.node_connections?.find(connection=>connection.node_id===id);}
+function onlineUserRoute(){return /^#users\/online(?:\/([\w-]+))?$/.exec(location.hash);}
 function isOnline(user){return !!(user.active_nodes?.length || metricsFor(user)?.sessions>0);}
 function presenceCell(u,m){const seen=u.last_seen_at?`<small title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">`:'<small>';if(m&&m.sessions>0){const ip=liveIP(u)||u.last_ip;return `<span class="ok">В сети</span><small>${ip?escapeHTML(ip)+' · ':''}${number(m.sessions)} ${connectionsWord(m.sessions)}</small>`;}if(!state.metrics)return u.last_seen_at?`<span class="muted">Нет данных</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`:'<span class="muted">Нет данных</span>';if(!u.last_seen_at)return '<span class="muted">Не в сети</span><small>Ещё не подключался</small>';return `<span class="muted">Не в сети</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`;}
 function userStatus(u){const t=trafficFor(u);if(t&&t.limit&&t.used>=t.limit)return{k:'exhausted',label:'Квота исчерпана',cls:'st-exhausted'};if(u.policy.expires_at&&new Date(u.policy.expires_at).getTime()<=Date.now())return{k:'expired',label:'Срок истёк',cls:'st-expired'};if(!u.policy.enabled)return{k:'disabled',label:'Отключён',cls:'st-off'};if(isOnline(u))return{k:'online',label:'В сети',cls:'st-online'};if(u.last_seen_at)return{k:'offline',label:'Не в сети',cls:'st-off'};return{k:'never',label:'Ни разу не подключался',cls:'st-never'};}function lastSeenCell(u,m){if(u.active_nodes?.length || m?.sessions>0)return '<span class="ok">сейчас</span>';if(!u.last_seen_at)return '<span class="muted">—</span>';return `<span title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">${escapeHTML(ago(u.last_seen_at))}</span>`;}
@@ -87,17 +90,29 @@ function usageCell(u){
   const pct=Math.min(100,Math.round(used/t.limit*100)),cls=pct>=100?'full':pct>=80?'warn':'';
   return `<div class="usage"><div class="usage-top"><span class="used">${bytes(used)}</span><span class="pct">${pct}%</span></div><div class="usage-bar"><i class="${cls}" data-css="width:${pct}%"></i></div><div class="usage-limit">из ${bytes(t.limit)}</div></div>`;
 }
+function connectionAddress(ip,country){
+  return ip?`<span class="connection">${flagImage(country)}<span class="ip">${escapeHTML(ip)}</span></span>`:'';
+}
+function connectionDetails(connection){
+  const {ip,country,name,sessions}=connection;
+  return `${connectionAddress(ip,country)}<small>${escapeHTML(name)}${sessions>0?` · ${number(sessions)} ${connectionsWord(sessions)}`:''}</small>`;
+}
 function connectionCell(u,m){
-  const local=m?.sessions>0;
-  const ip=(local && liveIP(u)) || u.last_ip;
-  const lines=[];
-  if(local){
-    const name=state.info?.server_name || state.status?.domain || 'Главный сервер';
-    lines.push(`<small>${escapeHTML(name)} · ${number(m.sessions)} ${connectionsWord(m.sessions)}</small>`);
+  const nodeID=onlineUserRoute()?.[1];
+  if(nodeID){
+    const connection=nodeConnection(u,nodeID);
+    return connection?connectionDetails(connection):'<span class="muted">—</span>';
   }
-  for(const name of u.active_nodes || [])lines.push(`<small>${escapeHTML(name)}</small>`);
-  const address=ip?`<span class="connection">${flagImage(m?.country || '')}<span class="ip">${escapeHTML(ip)}</span></span>`:'';
-  return address + lines.join('') || '<span class="muted">—</span>';
+  const connections=[];
+  if(m?.sessions>0){
+    const name=state.info?.server_name || state.status?.domain || 'Главный сервер';
+    const client=liveClient(u);
+    connections.push(connectionDetails({name,sessions:m.sessions,ip:client?.ip,country:client?.country}));
+  }
+  connections.push(...(u.node_connections||[]).map(connectionDetails));
+  if(connections.length)return connections.join('');
+  const legacyLocations=(u.active_nodes||[]).map(name=>`<small>${escapeHTML(name)}</small>`).join('');
+  return connectionAddress(u.last_ip)+legacyLocations||'<span class="muted">—</span>';
 }
 function bulkBarContent(){const groups=state.groups?.groups||[];return `<div class="bulk-bar"><span class="count">Выбрано ${state.selected.size}</span><span class="spacer"></span><label class="sr-only" for="bulk-group">Группа для перевода</label><select id="bulk-group" aria-label="Группа для перевода">${groups.map(g=>`<option value="${escapeHTML(g.id)}">${escapeHTML(g.name)}</option>`).join('')}</select><button data-bulk="move">Перевести</button><button data-bulk="block">Заблокировать</button><button data-bulk="unblock">Разблокировать</button><button class="danger" data-bulk="delete">Удалить</button><button class="ghost" data-bulk="clear">Снять выбор</button></div>`;}
 function refreshBulkBar(){const holder=$('user-list');if(!holder)return;const bar=holder.querySelector('.bulk-bar');if(!state.selected.size){if(bar)bar.remove();}else if(bar)bar.outerHTML=bulkBarContent();else holder.insertAdjacentHTML('afterbegin',bulkBarContent());const all=$('select-all');if(all){const boxes=[...holder.querySelectorAll('[data-select]')];all.checked=boxes.length>0&&boxes.every(b=>b.checked);all.indeterminate=!all.checked&&boxes.some(b=>b.checked);}}
@@ -321,18 +336,23 @@ function overview(){
   const report=state.statistics,latest=report?.latest;
   const isNode=state.statisticsNode!=='main';
   const selectedNode=state.nodes?.nodes.find(n=>n.id===state.statisticsNode);
-  const locationRows=[{id:'main',name:state.info?.server_name||state.status.domain,role:'главный',online:true,latency:null},...(state.nodes?.nodes||[]).map(n=>({id:n.id,name:n.name||n.domain,role:'нода',online:n.online!==false,latency:n.latency??null}))];
+  const locationRows=[{id:'main',name:state.info?.server_name||state.status.domain,country:state.info?.server_country,role:'главный',online:true,latency:null},...(state.nodes?.nodes||[]).map(n=>({id:n.id,name:n.name||n.domain,country:n.country,role:'нода',online:n.online!==false,latency:n.latency??null}))];
     const currentLocation=locationRows.find(r=>r.id===state.statisticsNode)||locationRows[0];
     const locationDot=r=>r.id!=='main'&&!r.online?'location-dot-off':(r.id==='main'?'location-dot-main':'location-dot-on');
-    const locationRow=r=>`<button type="button" class="location-row" role="option" data-statistics-location="${escapeHTML(r.id)}" aria-selected="${r.id===state.statisticsNode}"><span class="location-dot ${locationDot(r)}"></span><span class="location-name">${escapeHTML(r.name)}</span><span class="location-meta">${r.online?(r.latency==null?r.role:`${r.role} · ${number(r.latency)} мс`):'не на связи'}</span><svg class="location-check" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7.5 5.8 10 11 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
-    const selector=`<div class="statistics-location"><span class="location-label" id="statistics-location-label">Локация</span><div class="location-picker" id="statistics-location-picker"><button type="button" class="location-button" id="statistics-location-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="statistics-location-label statistics-location-value"><span class="location-dot ${locationDot(currentLocation)}"></span><span class="location-name" id="statistics-location-value">${escapeHTML(currentLocation.name)}</span><span class="location-role">${currentLocation.role}</span><svg class="location-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="location-panel" id="statistics-location-panel" role="listbox" aria-labelledby="statistics-location-label" hidden><p class="location-panel-head">Локации</p>${locationRows.map(locationRow).join('')}<p class="location-panel-foot">↑ ↓ выбор · Enter перейти · Esc закрыть</p></div></div></div>`;
+    const locationRow=r=>`<button type="button" class="location-row" role="option" data-statistics-location="${escapeHTML(r.id)}" aria-selected="${r.id===state.statisticsNode}"><span class="location-dot ${locationDot(r)}"></span>${flagImage(r.country)}<span class="location-name">${escapeHTML(r.name)}</span><span class="location-meta">${r.online?(r.latency==null?r.role:`${r.role} · ${number(r.latency)} мс`):'не на связи'}</span><svg class="location-check" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7.5 5.8 10 11 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+    const selector=`<div class="statistics-location"><span class="location-label" id="statistics-location-label">Локация</span><div class="location-picker" id="statistics-location-picker"><button type="button" class="location-button" id="statistics-location-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="statistics-location-label statistics-location-value"><span class="location-dot ${locationDot(currentLocation)}"></span>${flagImage(currentLocation.country)}<span class="location-name" id="statistics-location-value">${escapeHTML(currentLocation.name)}</span><span class="location-role">${currentLocation.role}</span><svg class="location-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="location-panel" id="statistics-location-panel" role="listbox" aria-labelledby="statistics-location-label" hidden><p class="location-panel-head">Локации</p>${locationRows.map(locationRow).join('')}<p class="location-panel-foot">↑ ↓ выбор · Enter перейти · Esc закрыть</p></div></div></div>`;
   const fresh=latest&&Date.now()/1000-latest.at<180&&(!isNode||report?.node_online!==false);
   const memory=p=>p.memory_total>0&&p.memory_used!=null?p.memory_used/p.memory_total*100:null;
   const disk=p=>p.disk_total>0&&p.disk_used!=null?p.disk_used/p.disk_total*100:null;
   const pct=v=>v==null?'—':`${v.toLocaleString('ru-RU',{maximumFractionDigits:1})}%`;
   const points=(report?.points||[]).map(p=>({...p,memory:memory(p),disk:disk(p)}));
-  const count=isNode?(fresh?latest.online:null):(state.metrics?state.users.filter(isOnline).length:null);
-  const sessions=isNode?(fresh?latest.connections:null):state.metrics?.clients.reduce((sum,c)=>sum+c.sessions,0);
+  const nodeClients=isNode?state.users.map(u=>nodeConnection(u,state.statisticsNode)).filter(Boolean):[];
+  const nodeOnline=report?.node_online??selectedNode?.online;
+  const count=isNode?(nodeOnline&&(nodeClients.length>0||(fresh&&latest.online!=null))?nodeClients.length:null)
+    :(state.metrics?state.users.filter(isOnline).length:null);
+  const nodeSessions=nodeClients.every(c=>c.sessions>0)?nodeClients.reduce((sum,c)=>sum+c.sessions,0)
+    :fresh&&latest.online===count?latest.connections:null;
+  const sessions=isNode?(count==null?null:nodeSessions):state.metrics?.clients.reduce((sum,c)=>sum+c.sessions,0);
   const covered=report?.coverage_24h_seconds||0;
   const total=report?.clients.reduce((sum,c)=>sum+c.count,0);
   const metrics=[['Онлайн сейчас',count==null?'—':number(count),sessions==null?'Нет данных':`${number(sessions)} ${connectionsWord(sessions)}`],
@@ -345,7 +365,10 @@ function overview(){
   const resourceCards=[['Загрузка CPU','cpu',pct(fresh?latest.cpu:null),latest?.cores?`${latest.cores} vCPU`:'Нет данных'],['Память','memory',pct(fresh?memory(latest):null),'Без освобождаемого файлового кэша'],['Диск','disk',pct(fresh?disk(latest):null),fresh&&latest.disk_total?`Свободно ${bytes(latest.disk_total-latest.disk_used)}`:'Файловая система панели']];
   return `<section class="strip overview-metrics statistics-metrics">${metrics.map(([label,value,detail],index)=>{
     const content=`<p>${label}</p><div class="value">${value}</div><small>${detail}</small>`;
-    if(index===0 && !isNode && count!=null)return `<a class="stat online-link" href="#users/online" aria-label="Показать пользователей в сети: ${value}">${content}</a>`;
+    if(index===0 && count!=null){
+      const route=isNode?`#users/online/${encodeURIComponent(state.statisticsNode)}`:'#users/online';
+      return `<a class="stat online-link" href="${route}" aria-label="Показать пользователей в сети: ${value}">${content}</a>`;
+    }
     return `<div class="stat">${content}</div>`;
   }).join('')}</section>
     <div class="statistics-controls">${selector}<div class="statistics-periods" role="group" aria-label="Период статистики">${Object.entries(statisticPeriods).map(([key,label])=>`<button data-statistics-period="${key}" aria-pressed="${state.statisticsPeriod===key}">${label}</button>`).join('')}</div><span class="hint">${isNode?'замеры примерно раз в минуту':'замеры раз в минуту'}</span></div>
@@ -537,14 +560,15 @@ function paintVersion(){
   if(u.available&&u.latest)box.innerHTML=`Версия ${escapeHTML(u.current||'—')} · <a href="#server">обновление ${escapeHTML(u.latest)}</a>`;
   else box.textContent=u.current?`Версия ${u.current}`:'';
 }
-function render(){if(!state.status)return;const titles={overview:'Обзор',users:'Пользователи',groups:'Группы',nodes:'Ноды',server:'Сервер',audit:'Журнал',security:'Безопасность',routing:'Маршрутизация'};const onlineRoute=location.hash==='#users/online';state.view=onlineRoute?'users':Object.hasOwn(titles,location.hash.slice(1))?location.hash.slice(1):'overview';$('page-title').textContent=titles[state.view];$('page-caption').textContent=state.view==='overview'?`Обновлено ${state.loadedAt?.toLocaleTimeString('ru-RU')||'—'} · автообновление каждые 15 с`:`Обновлено ${state.loadedAt?.toLocaleTimeString('ru-RU')||'—'}`;paintVersion();$('create-user').hidden=state.view!=='users';document.querySelectorAll('nav a').forEach(a=>{if(a.hash==='#'+state.view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});if(state.view==='overview')$('content').innerHTML=overviewTabs()+(location.hash==='#overview/network'?networkView():overview());if(state.view==='server'){$('content').innerHTML=serverView();loadPolicy();}if(state.view==='audit')$('content').innerHTML=auditView();if(state.view==='groups')$('content').innerHTML=groupsView();if(state.view==='nodes')$('content').innerHTML=nodesView();if(state.view==='routing'){$('content').innerHTML=sharedRulesPage();loadSharedSettings();}if(state.view==='security'){$('content').innerHTML=securityView();loadFactorStatus();loadSessions();}if(state.view==='users'){if(!$('search'))$('content').innerHTML=`<div class="toolbar"><label><span class="sr-only">Поиск пользователя</span><input id="search" type="search" placeholder="Поиск по имени" aria-label="Поиск по имени"></label><select id="user-filter" aria-label="Доступ"><option value="all">Все пользователи</option><option value="online">В сети</option><option value="enabled">Разрешён доступ</option><option value="disabled">Отключены</option><option value="pending">Не применены</option><option value="expired">Срок истёк</option><option value="exhausted">Квота исчерпана</option></select><select id="user-group" aria-label="Группа"><option value="all">Все группы</option></select><select id="user-sort" aria-label="Порядок пользователей"><option value="recent">Сначала новые</option><option value="name">По имени · А–Я</option></select><p id="user-count"></p></div><div id="user-list"></div>`;if(onlineRoute)$('user-filter').value='online';filterUsers();}}
+function render(){if(!state.status)return;const titles={overview:'Обзор',users:'Пользователи',groups:'Группы',nodes:'Ноды',server:'Сервер',audit:'Журнал',security:'Безопасность',routing:'Маршрутизация'};const onlineRoute=onlineUserRoute();state.view=onlineRoute?'users':Object.hasOwn(titles,location.hash.slice(1))?location.hash.slice(1):'overview';$('page-title').textContent=titles[state.view];$('page-caption').textContent=state.view==='overview'?`Обновлено ${state.loadedAt?.toLocaleTimeString('ru-RU')||'—'} · автообновление каждые 15 с`:`Обновлено ${state.loadedAt?.toLocaleTimeString('ru-RU')||'—'}`;paintVersion();$('create-user').hidden=state.view!=='users';document.querySelectorAll('nav a').forEach(a=>{if(a.hash==='#'+state.view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});if(state.view==='overview')$('content').innerHTML=overviewTabs()+(location.hash==='#overview/network'?networkView():overview());if(state.view==='server'){$('content').innerHTML=serverView();loadPolicy();}if(state.view==='audit')$('content').innerHTML=auditView();if(state.view==='groups')$('content').innerHTML=groupsView();if(state.view==='nodes')$('content').innerHTML=nodesView();if(state.view==='routing'){$('content').innerHTML=sharedRulesPage();loadSharedSettings();}if(state.view==='security'){$('content').innerHTML=securityView();loadFactorStatus();loadSessions();}if(state.view==='users'){if(!$('search'))$('content').innerHTML=`<div class="toolbar"><label><span class="sr-only">Поиск пользователя</span><input id="search" type="search" placeholder="Поиск по имени" aria-label="Поиск по имени"></label><select id="user-filter" aria-label="Доступ"><option value="all">Все пользователи</option><option value="online">В сети</option><option value="enabled">Разрешён доступ</option><option value="disabled">Отключены</option><option value="pending">Не применены</option><option value="expired">Срок истёк</option><option value="exhausted">Квота исчерпана</option></select><select id="user-group" aria-label="Группа"><option value="all">Все группы</option></select><select id="user-sort" aria-label="Порядок пользователей"><option value="recent">Сначала новые</option><option value="name">По имени · А–Я</option></select><p id="user-count"></p></div><div id="user-list"></div>`;if(onlineRoute)$('user-filter').value='online';filterUsers();}}
 function syncGroupFilter(){const select=$('user-group');if(!select)return;const groups=state.groups?.groups||[];const signature=groups.map(g=>g.id+':'+g.name).join('|');if(select.dataset.signature===signature)return;const current=select.value;select.dataset.signature=signature;select.innerHTML='<option value="all">Все группы</option>'+groups.map(g=>`<option value="${escapeHTML(g.id)}">${escapeHTML(g.name)}</option>`).join('');select.value=groups.some(g=>g.id===current)?current:'all';}
 let userSort = 'recent';
 try { if (localStorage.getItem('netlane.userSort') === 'name') userSort = 'name'; } catch {}
-function filterUsers(){syncGroupFilter();$('user-sort').value=userSort;const query=$('search').value.toLowerCase(),filter=$('user-filter').value,group=$('user-group')?.value||'all';const users=state.users.filter(u=>u.username.toLowerCase().includes(query)&&(group==='all'||(u.group?.id||'')===group)&&(filter==='all'||filter==='online'&&isOnline(u)||filter==='enabled'&&u.policy.enabled||filter==='disabled'&&!u.policy.enabled||filter==='pending'&&policyStatus(u)[0]==='Не применено'||filter==='expired'&&policyStatus(u)[0]==='Срок истёк'||filter==='exhausted'&&policyStatus(u)[0]==='Квота исчерпана'));
+function filterUsers(){syncGroupFilter();$('user-sort').value=userSort;const query=$('search').value.toLowerCase(),filter=$('user-filter').value,group=$('user-group')?.value||'all';const nodeID=onlineUserRoute()?.[1],node=state.nodes?.nodes.find(n=>n.id===nodeID);const scope=nodeID?state.users.filter(u=>nodeConnection(u,nodeID)):state.users;const users=scope.filter(u=>u.username.toLowerCase().includes(query)&&(group==='all'||(u.group?.id||'')===group)&&(filter==='all'||filter==='online'&&(nodeID||isOnline(u))||filter==='enabled'&&u.policy.enabled||filter==='disabled'&&!u.policy.enabled||filter==='pending'&&policyStatus(u)[0]==='Не применено'||filter==='expired'&&policyStatus(u)[0]==='Срок истёк'||filter==='exhausted'&&policyStatus(u)[0]==='Квота исчерпана'));
   const nameOrder=(a,b)=>a.username.localeCompare(b.username,'ru',{numeric:true});
   users.sort(userSort==='name' ? nameOrder : (a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0)||nameOrder(a,b));
-  $('user-count').textContent=`${users.length} из ${state.users.length}`;$('user-list').innerHTML=userTable(users);}
+  const locationLabel=nodeID?`${node?.name||node?.domain||'Нода'} · `:'';
+  $('user-count').textContent=`${locationLabel}${users.length} из ${scope.length}`;$('user-list').innerHTML=userTable(users);}
 function refreshView(){
   const expanded=[...$('content').querySelectorAll('.overview-history[open],.overview-diagnostics[open],.overview-live-details[open]')].map(panel=>panel.className);
   render();
@@ -713,12 +737,12 @@ document.addEventListener('input',event=>{if(event.target.id==='search')filterUs
   try { localStorage.setItem('netlane.userSort',userSort); } catch {}
   filterUsers();
 } else if(event.target.id==='user-filter'||event.target.id==='user-group'){
-  if(event.target.id==='user-filter' && location.hash==='#users/online' && event.target.value!=='online')history.replaceState(null,'','#users');
+  if(event.target.id==='user-filter' && onlineUserRoute() && event.target.value!=='online')history.replaceState(null,'','#users');
   filterUsers();
 }});
 document.addEventListener('change',event=>{if(event.target.id==='audit-action'){state.auditFilterAction=event.target.value;render();}if(event.target.id==='audit-user'){state.auditFilterUser=event.target.value;render();}});
 window.addEventListener('hashchange',event=>{
-  if(event.oldURL.endsWith('#users/online') && location.hash==='#users' && $('user-filter'))$('user-filter').value='all';
+  if(new URL(event.oldURL).hash.startsWith('#users/online') && location.hash==='#users' && $('user-filter'))$('user-filter').value='all';
   captureSharedDns();notify('');render();});
 setInterval(() => {
   if (!state.csrf || document.hidden || state.busy) return;

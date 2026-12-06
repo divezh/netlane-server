@@ -207,6 +207,7 @@ button.primary:disabled{background:var(--input);border-color:var(--edge);color:v
 .location-button{display:inline-flex;align-items:center;gap:9px;max-width:320px;min-height:34px;padding:6px 10px 6px 11px;background:var(--input);color:var(--text);border:1px solid var(--edge);border-radius:8px;font-family:inherit;font-size:13.5px;font-weight:500;cursor:pointer}
 .location-button:hover{background:#242831}.location-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .location-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.location-role{color:var(--muted);font-size:12px;font-weight:400}
+.location-picker .flag-emoji{flex:0 0 auto;width:18px;height:18px}
 .location-chevron{color:var(--muted);transition:transform .16s cubic-bezier(.2,0,0,1)}.location-picker.is-open .location-chevron{transform:rotate(180deg)}
 .location-dot{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--muted)}.location-dot-main{background:var(--accent);box-shadow:0 0 0 3px rgba(34,211,230,.14)}.location-dot-on{background:#56c6a6;box-shadow:0 0 0 3px rgba(86,198,166,.14)}.location-dot-off{background:transparent;border:1.5px solid var(--muted)}
 .location-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:20;min-width:268px;max-height:320px;overflow-y:auto;padding:5px;background:var(--surface);border:1px solid var(--edge);border-radius:10px;box-shadow:0 16px 40px -12px rgba(0,0,0,.75),0 2px 6px rgba(0,0,0,.45)}
