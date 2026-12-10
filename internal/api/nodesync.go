@@ -251,6 +251,18 @@ func (h *syncHandler) subscription(w http.ResponseWriter, r *http.Request, token
 			problem(w, 500, "storage_error")
 			return
 		}
+		// Routes to servers outside the user's group (or nodes off line now) are not the user's.
+		offered := map[string]bool{}
+		for _, server := range servers {
+			offered[server.ID] = true
+		}
+		routes := []store.ServerRoute{}
+		for _, route := range settings.ServerRoutes {
+			if offered[route.Server] {
+				routes = append(routes, route)
+			}
+		}
+		settings.ServerRoutes = routes
 		feed["client_settings"] = settings
 	}
 	feed["account"] = h.account(r.Context(), u, applied, isApplied)
