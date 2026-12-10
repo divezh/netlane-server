@@ -109,3 +109,70 @@ func TestClientSettingsBypassNetworks(t *testing.T) {
 		t.Fatal("cleared list must be stored as empty", cleared.BypassNetworks, err)
 	}
 }
+
+// Sites and programs through a given server: routes reach a user only for servers of the user's group.
+func TestClientSettingsServerRoutes(t *testing.T) {
+	f := newSyncFixture(t)
+	ctx := context.Background()
+	bob := f.appliedUser(t, "bob", store.Policy{Enabled: true})
+	allowedID, allowedToken := f.join(t)
+	deniedID, deniedToken := f.join(t)
+	f.sync(t, allowedToken, 0, nil)
+	f.sync(t, deniedToken, 0, nil)
+	work, err := f.db.CreateGroup(ctx, "Работа", []string{allowedID}, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.db.SetUserGroup(ctx, bob.ID, work.ID); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := f.db.ClientSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.ServerRoutes = []store.ServerRoute{
+		{Server: "main", Destinations: []string{" Example.COM ", "*.example.org"}},
+		{Server: allowedID, Destinations: []string{"203.0.113.0/24"}, Applications: []string{"Telegram.exe"}},
+		{Server: deniedID, Destinations: []string{"denied.example"}},
+	}
+	saved, err := f.db.SaveClientSettings(ctx, "admin", settings)
+	if err != nil {
+		t.Fatal("save", err)
+	}
+	if saved.ServerRoutes[0].Destinations[0] != "example.com" || saved.ServerRoutes[2].Applications == nil {
+		t.Fatal("routes are not canonical", saved.ServerRoutes)
+	}
+	token, err := f.db.Subscription(ctx, "admin", bob.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, body := f.do(t, "GET", "/"+testPrefix+"/sub/"+token, "", "")
+	var feed struct {
+		Settings store.ClientSettings `json:"client_settings"`
+	}
+	if json.Unmarshal(body, &feed) != nil || len(feed.Settings.ServerRoutes) != 2 || feed.Settings.ServerRoutes[1].Server != allowedID {
+		t.Fatal("feed must carry routes for main and the allowed node only", string(body))
+	}
+	if strings.Contains(string(body), "denied.example") {
+		t.Fatal("a route to a server outside the group leaked", string(body))
+	}
+	for _, bad := range [][]store.ServerRoute{
+		{{Server: "nope", Destinations: []string{"example.com"}}},
+		{{Server: "main"}},
+		{{Server: "main", Destinations: []string{"example.com"}}, {Server: "main", Destinations: []string{"example.net"}}},
+		{{Server: "main", Destinations: []string{"2001:db8::/32"}}},
+		{{Server: "main", Applications: []string{"C:\\Apps\\telegram.exe"}}},
+		{{Server: "main", Destinations: []string{"example.com", "EXAMPLE.com"}}},
+	} {
+		attempt := saved
+		attempt.ServerRoutes = bad
+		if _, err = f.db.SaveClientSettings(ctx, "admin", attempt); !errors.Is(err, store.ErrClientSettings) {
+			t.Fatal("invalid server routes accepted", bad, err)
+		}
+	}
+	attempt := saved
+	attempt.ServerRoutes = nil
+	if cleared, err := f.db.SaveClientSettings(ctx, "admin", attempt); err != nil || cleared.ServerRoutes == nil || len(cleared.ServerRoutes) != 0 {
+		t.Fatal("cleared routes must be stored as empty", err)
+	}
+}

@@ -169,6 +169,12 @@ dialog,.panel,.strip,.login-panel{background:var(--surface);border:1px solid var
 .shared-rules-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:22px 0 10px}
 .shared-dns{margin:24px 0 14px}
 .shared-bypass{margin-top:22px}
+.shared-routes-head{margin-top:26px}
+.route-card{border:1px solid var(--border);border-radius:10px;padding:14px;margin:10px 0;display:grid;gap:12px}
+.route-card-head{display:flex;gap:12px;align-items:flex-end;justify-content:space-between}
+.route-card-head label{flex:1;max-width:420px}
+.route-card-lists{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:720px){.route-card-lists{grid-template-columns:1fr}}
 #shared-settings-body textarea,#shared-rule-form textarea{width:100%;background:var(--input);color:var(--text);border:1px solid var(--edge);border-radius:8px;padding:10px;font:inherit;margin-top:7px;resize:vertical}
 #shared-settings-body .dialog-actions{flex-wrap:wrap}
 #shared-dirty{margin-inline-end:auto;font-size:13px}

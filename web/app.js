@@ -55,7 +55,7 @@ function trafficChart() {
   return `<section class="panel traffic-chart"><div class="panel-head"><h2>Трафик по месяцам</h2>${options ? `<select id="usage-month" aria-label="Месяц расхода UTC">${options}</select>` : ''}</div>${graph}<p class="hint">Месячные итоги (UTC), не скорость в реальном времени.${history.length===1?' Накоплен один месяц: загрузка и отдача показаны точками.':''}</p></section>`;
 }
 async function usagePage(button){await run(button,async()=>{const page=await api('/usage?'+new URLSearchParams({month:state.usage.month,after:state.usage.next_after}));state.usage={...page,records:[...state.usage.records,...page.records]};render();});}
-const messages = {group_required:'Выберите группу: она определяет, какие локации доступны пользователю.',group_not_empty:'В группе ещё есть участники. Переведите их в другую группу, потом удаляйте.',group_fixed:'Группу по умолчанию удалить нельзя: в неё попадают пользователи, когда ничего другого не задано.',group_not_found:'Группа не найдена. Обновите страницу.',invalid_group:'Название группы должно быть от 1 до 40 символов.',unknown_location:'Локация не найдена: возможно, нода удалена. Обновите страницу.',invalid_client_settings:"Проверьте названия, адреса, приложения, DNS и сети мимо Netlane. Нельзя больше 10 наборов, 8 публичных DNS или 64 сетей; сети — IPv4 от /8.",client_settings_conflict:"Настройки изменены в другой сессии. Обновите страницу перед сохранением.",invalid_second_factor:"Неверный или уже использованный код. Дождитесь нового кода или используйте резервный.",factor_retry:"Настройки 2FA изменились. Обновите страницу и повторите действие.",quota_not_supported_with_nodes:'При подключённых нодах месячная квота не поддерживается: каждая нода считает трафик отдельно.',quota_set_remove_first:'Сначала уберите месячную квоту у пользователей',sync_prefix_missing:'Перезапустите панель: ей нужно создать адрес для нод.',node_not_found:'Нода уже удалена. Обновите страницу.',invalid_node_identity:'Название — до 64 печатных символов, страна — две латинские буквы.',invalid_audit_query:'Не удалось загрузить более ранние события.',invalid_server_identity:'Название — до 64 символов без управляющих; страна — две латинские буквы (NL, DE) или пусто.',invalid_credentials:'Неверный логин или пароль.',invalid_current_password:'Текущий пароль указан неверно.',weak_password:'Новый пароль должен содержать от 12 до 1024 символов.',password_unchanged:'Новый пароль совпадает с текущим.',password_change_unavailable:'Смена пароля недоступна в этом режиме запуска панели.',config_unavailable:'Не удалось прочитать настройки панели на сервере.',config_write_failed:'Не удалось сохранить новый пароль на сервере. Пароль не изменён.',too_many_attempts:'Слишком много попыток. Повторите через минуту.',login_busy:'Вход занят. Повторите через несколько секунд.',authentication_required:'Сессия завершилась. Войдите снова.',username_exists:'Такое имя уже занято.',invalid_user:'Проверьте имя и параметры пользователя.',revision_conflict_or_missing_user:'Пользователь изменён в другой сессии. Обновите список и откройте форму заново.',quota_or_expiry_not_supported_yet:'Этот endpoint ещё не поддерживает ограничение. Доступ не применён.',quota_not_supported_yet:'Месячная квота ещё не поддерживается. Доступ не применён.',endpoint_control_unavailable:'Endpoint недоступен. Сохранённые настройки не подтверждены.',enabled_applied_user_required:'Сначала включите пользователя и примените настройки.',csrf_required:'Сессия устарела. Обновите страницу.',invalid_protocol:'Выберите HTTP/2 или HTTP/3.',endpoint_expiry_not_supported:'Текущая версия endpoint ещё не поддерживает срок доступа.',user_expired:'Срок доступа истёк. Продлите его и примените изменения.',endpoint_quota_not_supported:'Текущий endpoint ещё не поддерживает месячную квоту.',user_quota_exhausted:'Месячная квота исчерпана. Увеличьте лимит или дождитесь нового месяца.',usage_month_unavailable:'Статистика этого месяца недоступна.',endpoint_remove_not_supported:'Текущий endpoint ещё не поддерживает удаление пользователей.',removed_but_reconciliation_required:'Доступ отозван на VPN-сервере, но запись в панели ещё не удалена. Обновите страницу и повторите удаление.',endpoint_acknowledgement_mismatch:'Endpoint не подтвердил результат операции. Обновите страницу и повторите.',revision_conflict:'Политика на VPN-сервере изменилась. Обновите страницу перед повторной операцией.'};
+const messages = {group_required:'Выберите группу: она определяет, какие локации доступны пользователю.',group_not_empty:'В группе ещё есть участники. Переведите их в другую группу, потом удаляйте.',group_fixed:'Группу по умолчанию удалить нельзя: в неё попадают пользователи, когда ничего другого не задано.',group_not_found:'Группа не найдена. Обновите страницу.',invalid_group:'Название группы должно быть от 1 до 40 символов.',unknown_location:'Локация не найдена: возможно, нода удалена. Обновите страницу.',invalid_client_settings:"Проверьте названия, адреса, приложения, DNS, сети мимо Netlane и маршруты по серверам. Нельзя больше 10 наборов, 8 публичных DNS, 64 сетей или 10 маршрутов; сети — IPv4 от /8; у маршрута свой сервер и хотя бы один сайт или программа.",client_settings_conflict:"Настройки изменены в другой сессии. Обновите страницу перед сохранением.",invalid_second_factor:"Неверный или уже использованный код. Дождитесь нового кода или используйте резервный.",factor_retry:"Настройки 2FA изменились. Обновите страницу и повторите действие.",quota_not_supported_with_nodes:'При подключённых нодах месячная квота не поддерживается: каждая нода считает трафик отдельно.',quota_set_remove_first:'Сначала уберите месячную квоту у пользователей',sync_prefix_missing:'Перезапустите панель: ей нужно создать адрес для нод.',node_not_found:'Нода уже удалена. Обновите страницу.',invalid_node_identity:'Название — до 64 печатных символов, страна — две латинские буквы.',invalid_audit_query:'Не удалось загрузить более ранние события.',invalid_server_identity:'Название — до 64 символов без управляющих; страна — две латинские буквы (NL, DE) или пусто.',invalid_credentials:'Неверный логин или пароль.',invalid_current_password:'Текущий пароль указан неверно.',weak_password:'Новый пароль должен содержать от 12 до 1024 символов.',password_unchanged:'Новый пароль совпадает с текущим.',password_change_unavailable:'Смена пароля недоступна в этом режиме запуска панели.',config_unavailable:'Не удалось прочитать настройки панели на сервере.',config_write_failed:'Не удалось сохранить новый пароль на сервере. Пароль не изменён.',too_many_attempts:'Слишком много попыток. Повторите через минуту.',login_busy:'Вход занят. Повторите через несколько секунд.',authentication_required:'Сессия завершилась. Войдите снова.',username_exists:'Такое имя уже занято.',invalid_user:'Проверьте имя и параметры пользователя.',revision_conflict_or_missing_user:'Пользователь изменён в другой сессии. Обновите список и откройте форму заново.',quota_or_expiry_not_supported_yet:'Этот endpoint ещё не поддерживает ограничение. Доступ не применён.',quota_not_supported_yet:'Месячная квота ещё не поддерживается. Доступ не применён.',endpoint_control_unavailable:'Endpoint недоступен. Сохранённые настройки не подтверждены.',enabled_applied_user_required:'Сначала включите пользователя и примените настройки.',csrf_required:'Сессия устарела. Обновите страницу.',invalid_protocol:'Выберите HTTP/2 или HTTP/3.',endpoint_expiry_not_supported:'Текущая версия endpoint ещё не поддерживает срок доступа.',user_expired:'Срок доступа истёк. Продлите его и примените изменения.',endpoint_quota_not_supported:'Текущий endpoint ещё не поддерживает месячную квоту.',user_quota_exhausted:'Месячная квота исчерпана. Увеличьте лимит или дождитесь нового месяца.',usage_month_unavailable:'Статистика этого месяца недоступна.',endpoint_remove_not_supported:'Текущий endpoint ещё не поддерживает удаление пользователей.',removed_but_reconciliation_required:'Доступ отозван на VPN-сервере, но запись в панели ещё не удалена. Обновите страницу и повторите удаление.',endpoint_acknowledgement_mismatch:'Endpoint не подтвердил результат операции. Обновите страницу и повторите.',revision_conflict:'Политика на VPN-сервере изменилась. Обновите страницу перед повторной операцией.'};
 async function api(path, options={}) {
   let response;
   try { response=await fetch('/api/v1'+path,{...options,headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf,...options.headers},credentials:'same-origin',cache:'no-store'}); }
@@ -920,7 +920,29 @@ function renderSharedSettings() {
     <p class="hint">До 8 адресов, по одному на строку. Пустой список при включённой настройке — DNS движка по умолчанию. При выключенной настройке используются личные DNS пользователя.</p>
     <label class="shared-bypass">Сети мимо Netlane<textarea id="shared-bypass" rows="4" placeholder="198.51.100.0/24&#10;203.0.113.5">${escapeHTML((sharedSettings.bypass_networks || []).join('\n'))}</textarea></label>
     <p class="hint">IPv4-адреса и подсети от /8, по одному на строку, до 64. Клиенты не берут их в туннель: они остаются офису, другому VPN или домашней сети. Частные сети (10/8, 172.16/12, 192.168/16) и 100.64/10 исключены всегда.</p>
+    <div class="shared-rules-toolbar shared-routes-head"><h3>Маршруты по серверам</h3><button type="button" id="shared-add-route">Добавить маршрут</button></div>
+    <p class="hint">Сайты и программы маршрута идут через выбранный сервер, к какому бы серверу ни подключился пользователь: приложение держит к нему второй туннель. Пользователь получает только маршруты на серверы своей группы. Если сервер маршрута недоступен, его сайты не откроются.</p>
+    <div id="shared-routes">${(sharedSettings.server_routes || []).map(routeCard).join('') || '<p class="empty">Маршрутов нет: весь трафик идёт через сервер, к которому подключён пользователь.</p>'}</div>
     <div class="dialog-actions"><span id="shared-dirty" class="muted">${sharedDirty?'Есть несохранённые изменения':'Ревизия '+sharedSettings.revision}</span><button type="button" id="shared-reload">Загрузить сохранённое</button><button type="button" class="primary" id="shared-save">Сохранить для подписок</button></div>`;
+}
+
+// Servers a route can name: the main server and every node, by the ids subscriptions use.
+function routeServers() {
+  return [{id:'main',name:state.info?.server_name||state.status?.domain||'Главный сервер',country:state.info?.server_country},
+    ...(state.nodes?.nodes||[]).map(n=>({id:n.id,name:n.name||n.domain,country:n.country}))];
+}
+
+function routeCard(route, index) {
+  const servers = routeServers();
+  const known = servers.some(server=>server.id===route.server);
+  const options = servers.map(server=>`<option value="${escapeHTML(server.id)}" ${server.id===route.server?'selected':''}>${escapeHTML(server.name)}${server.id==='main'?' · главный':''}</option>`).join('')
+    + (known ? '' : `<option value="${escapeHTML(route.server)}" selected>Сервер удалён (${escapeHTML(route.server)})</option>`);
+  return `<div class="route-card" data-route="${index}">
+    <div class="route-card-head"><label>Сервер<select data-route-server aria-label="Сервер маршрута ${index+1}">${options}</select></label>
+      <button type="button" class="danger" data-route-delete="${index}">Удалить</button></div>
+    <div class="route-card-lists"><label>Сайты и IP<textarea data-route-dest rows="4" placeholder="example.com&#10;*.example.org&#10;203.0.113.0/24">${escapeHTML((route.destinations||[]).join('\n'))}</textarea></label>
+      <label>Программы<textarea data-route-apps rows="4" placeholder="telegram.exe&#10;Google Chrome.exe">${escapeHTML((route.applications||[]).join('\n'))}</textarea></label></div>
+  </div>`;
 }
 
 function captureSharedDns() {
@@ -928,6 +950,12 @@ function captureSharedDns() {
   sharedSettings.dns_servers = $('shared-dns-override').checked
     ? $('shared-dns').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean) : null;
   sharedSettings.bypass_networks = $('shared-bypass').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const lines = text => text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  sharedSettings.server_routes = [...document.querySelectorAll('#shared-routes .route-card')].map(card=>({
+    server: card.querySelector('[data-route-server]').value,
+    destinations: lines(card.querySelector('[data-route-dest]').value),
+    applications: lines(card.querySelector('[data-route-apps]').value),
+  }));
 }
 
 function markSharedDirty() {
@@ -949,9 +977,10 @@ function editSharedRule(id = null) {
 }
 
 document.addEventListener('input', event => {
-  if (event.target.id === 'shared-dns' || event.target.id === 'shared-bypass') markSharedDirty();
+  if (event.target.id === 'shared-dns' || event.target.id === 'shared-bypass' || event.target.closest?.('#shared-routes')) markSharedDirty();
 });
 document.addEventListener('change', event => {
+  if (event.target.matches?.('[data-route-server]')) { markSharedDirty(); return; }
   if (event.target.id !== 'shared-dns-override') return;
   $('shared-dns').disabled = !event.target.checked;
   markSharedDirty();
@@ -964,6 +993,21 @@ document.addEventListener('click', event => {
     editSharedRule();
   }
   if (button.dataset.sharedEdit) editSharedRule(button.dataset.sharedEdit);
+  if (button.id==='shared-add-route') {
+    captureSharedDns();
+    const routes = sharedSettings.server_routes || (sharedSettings.server_routes = []);
+    if (routes.length>=10) { $('shared-settings-error').textContent='Можно задать до 10 маршрутов.'; return; }
+    const free = routeServers().find(server=>!routes.some(route=>route.server===server.id));
+    if (!free) { $('shared-settings-error').textContent='Для каждого сервера уже есть маршрут.'; return; }
+    routes.push({server:free.id,destinations:[],applications:[]});
+    markSharedDirty();renderSharedSettings();
+    document.querySelector('#shared-routes .route-card:last-child [data-route-dest]')?.focus();
+  }
+  if (button.dataset.routeDelete !== undefined) {
+    captureSharedDns();
+    sharedSettings.server_routes.splice(Number(button.dataset.routeDelete),1);
+    markSharedDirty();renderSharedSettings();
+  }
   if (button.dataset.sharedDelete) {
     if (!confirm('Удалить набор из подписок? В клиентах он исчезнет после обновления подписки.')) return;
     captureSharedDns();
@@ -977,7 +1021,7 @@ document.addEventListener('click', event => {
   if (button.id==='shared-save') run(button,async()=>{
     captureSharedDns();
     const saved=await api('/client-settings',{method:'PUT',body:JSON.stringify(sharedSettings)});
-    sharedSettings=saved;sharedDirty=false;renderSharedSettings();notify('Правила, DNS и сети мимо Netlane опубликованы в подписках.');
+    sharedSettings=saved;sharedDirty=false;renderSharedSettings();notify('Правила, DNS, сети мимо Netlane и маршруты по серверам опубликованы в подписках.');
   },'shared-settings-error');
 });
 $('shared-rule-form').addEventListener('submit',event=>{

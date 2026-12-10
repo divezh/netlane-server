@@ -38,6 +38,59 @@ type ClientSettings struct {
 	RuleSets   []SharedRuleSet `json:"rule_sets"`
 	// BypassNetworks never enter the Netlane tunnel on clients: an office or another VPN keeps them.
 	BypassNetworks []string `json:"bypass_networks"`
+	// ServerRoutes send chosen sites and programs through a given server ("main" or a node), whatever
+	// server the user connects to: the client keeps a second tunnel to that server for them.
+	ServerRoutes []ServerRoute `json:"server_routes"`
+}
+
+// ServerRoute is one server's share of the traffic.
+type ServerRoute struct {
+	Server       string   `json:"server"`
+	Destinations []string `json:"destinations"`
+	Applications []string `json:"applications"`
+}
+
+const (
+	MaxServerRoutes      = 10
+	MaxRouteDestinations = 256
+	MaxRouteApplications = 100
+)
+
+// canonicalDestination accepts a domain (optionally *.), an IPv4 address or an IPv4 network, as
+// the rule sets do, and returns it lowercased; "" when invalid.
+func canonicalDestination(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if len(value) > 260 {
+		return ""
+	}
+	if ip, err := netip.ParseAddr(value); err == nil {
+		if !ip.Is4() {
+			return ""
+		}
+		return value
+	}
+	if prefix, err := netip.ParsePrefix(value); err == nil {
+		if !prefix.Addr().Is4() {
+			return ""
+		}
+		return value
+	}
+	domain := strings.TrimPrefix(value, "*.")
+	if len(domain) > 253 || !sharedDomain.MatchString(domain) || strings.Trim(domain, "0123456789.") == "" {
+		return ""
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) > 63 {
+			return ""
+		}
+	}
+	return value
+}
+
+// validProcessName is a bare program file name such as "telegram.exe"; on macOS the client drops ".exe".
+func validProcessName(name string) bool {
+	lower := strings.ToLower(name)
+	return len(name) >= 5 && len(name) <= 255 && strings.HasSuffix(lower, ".exe") && !strings.ContainsAny(name, "\\/:*?\"<>|") && strings.IndexFunc(name, unicode.IsControl) < 0
 }
 
 // MaxBypassNetworks bounds the networks every client leaves out of its tunnel.
@@ -196,28 +249,8 @@ func (settings *ClientSettings) Validate() error {
 		}
 		targets := map[string]bool{}
 		for j, value := range set.Routing.Destinations {
-			value = strings.ToLower(strings.TrimSpace(value))
-			if len(value) > 260 || targets[value] {
-				return ErrClientSettings
-			}
-			valid := false
-			if ip, err := netip.ParseAddr(value); err == nil {
-				valid = ip.Is4()
-			} else if prefix, err := netip.ParsePrefix(value); err == nil {
-				valid = prefix.Addr().Is4()
-			} else {
-				domain := strings.TrimPrefix(value, "*.")
-				valid = len(domain) <= 253 && sharedDomain.MatchString(domain)
-				for _, label := range strings.Split(domain, ".") {
-					if len(label) > 63 {
-						valid = false
-					}
-				}
-				if strings.Trim(domain, "0123456789.") == "" {
-					valid = false
-				}
-			}
-			if !valid {
+			value = canonicalDestination(value)
+			if value == "" || targets[value] {
 				return ErrClientSettings
 			}
 			targets[value] = true
@@ -226,7 +259,7 @@ func (settings *ClientSettings) Validate() error {
 		apps := map[string]bool{}
 		for _, app := range set.Routing.Applications {
 			name := strings.ToLower(app.Name)
-			if len(app.Name) < 5 || len(app.Name) > 255 || !strings.HasSuffix(name, ".exe") || strings.ContainsAny(app.Name, "\\/:*?\"<>|") || strings.IndexFunc(app.Name, unicode.IsControl) >= 0 || apps[name] || (app.Action != "vpn" && app.Action != "direct") {
+			if !validProcessName(app.Name) || apps[name] || (app.Action != "vpn" && app.Action != "direct") {
 				return ErrClientSettings
 			}
 			apps[name] = true
@@ -240,6 +273,47 @@ func (settings *ClientSettings) Validate() error {
 	}
 	if settings.RuleSets == nil {
 		settings.RuleSets = []SharedRuleSet{}
+	}
+	if len(settings.ServerRoutes) > MaxServerRoutes {
+		return ErrClientSettings
+	}
+	servers := map[string]bool{}
+	for i := range settings.ServerRoutes {
+		route := &settings.ServerRoutes[i]
+		if !sharedID.MatchString(route.Server) || servers[route.Server] || len(route.Destinations) > MaxRouteDestinations || len(route.Applications) > MaxRouteApplications {
+			return ErrClientSettings
+		}
+		if len(route.Destinations) == 0 && len(route.Applications) == 0 {
+			return ErrClientSettings
+		}
+		servers[route.Server] = true
+		targets := map[string]bool{}
+		for j, value := range route.Destinations {
+			value = canonicalDestination(value)
+			if value == "" || targets[value] {
+				return ErrClientSettings
+			}
+			targets[value] = true
+			route.Destinations[j] = value
+		}
+		apps := map[string]bool{}
+		for j, name := range route.Applications {
+			name = strings.TrimSpace(name)
+			if !validProcessName(name) || apps[strings.ToLower(name)] {
+				return ErrClientSettings
+			}
+			apps[strings.ToLower(name)] = true
+			route.Applications[j] = name
+		}
+		if route.Destinations == nil {
+			route.Destinations = []string{}
+		}
+		if route.Applications == nil {
+			route.Applications = []string{}
+		}
+	}
+	if settings.ServerRoutes == nil {
+		settings.ServerRoutes = []ServerRoute{}
 	}
 	data, err := json.Marshal(settings)
 	if err != nil || len(data) > 128*1024 {
@@ -260,6 +334,21 @@ func (s *Store) ClientSettings(ctx context.Context) (ClientSettings, error) {
 func (s *Store) SaveClientSettings(ctx context.Context, actor string, settings ClientSettings) (ClientSettings, error) {
 	if err := settings.Validate(); err != nil {
 		return settings, err
+	}
+	if len(settings.ServerRoutes) > 0 {
+		nodes, err := s.ListNodes(ctx)
+		if err != nil {
+			return settings, err
+		}
+		known := map[string]bool{"main": true}
+		for _, n := range nodes {
+			known[n.ID] = true
+		}
+		for _, route := range settings.ServerRoutes {
+			if !known[route.Server] {
+				return settings, ErrClientSettings
+			}
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
