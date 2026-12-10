@@ -941,7 +941,8 @@ function routeCard(route, index) {
     <div class="route-card-head"><label>Сервер<select data-route-server aria-label="Сервер маршрута ${index+1}">${options}</select></label>
       <button type="button" class="danger" data-route-delete="${index}">Удалить</button></div>
     <div class="route-card-lists"><label>Сайты и IP<textarea data-route-dest rows="4" placeholder="example.com&#10;*.example.org&#10;203.0.113.0/24">${escapeHTML((route.destinations||[]).join('\n'))}</textarea></label>
-      <label>Программы<textarea data-route-apps rows="4" placeholder="telegram.exe&#10;Google Chrome.exe">${escapeHTML((route.applications||[]).join('\n'))}</textarea></label></div>
+      <label>Программы Windows<textarea data-route-apps rows="4" placeholder="telegram.exe&#10;Google Chrome.exe">${escapeHTML((route.applications||[]).join('\n'))}</textarea></label>
+      <label>Программы macOS<textarea data-route-mac-apps rows="4" placeholder="Telegram&#10;Google Chrome" title="Имя процесса, как в Мониторинге системы">${escapeHTML((route.macos_applications||[]).join('\n'))}</textarea></label></div>
   </div>`;
 }
 
@@ -955,6 +956,7 @@ function captureSharedDns() {
     server: card.querySelector('[data-route-server]').value,
     destinations: lines(card.querySelector('[data-route-dest]').value),
     applications: lines(card.querySelector('[data-route-apps]').value),
+    macos_applications: lines(card.querySelector('[data-route-mac-apps]').value),
   }));
 }
 
@@ -999,7 +1001,7 @@ document.addEventListener('click', event => {
     if (routes.length>=10) { $('shared-settings-error').textContent='Можно задать до 10 маршрутов.'; return; }
     const free = routeServers().find(server=>!routes.some(route=>route.server===server.id));
     if (!free) { $('shared-settings-error').textContent='Для каждого сервера уже есть маршрут.'; return; }
-    routes.push({server:free.id,destinations:[],applications:[]});
+    routes.push({server:free.id,destinations:[],applications:[],macos_applications:[]});
     markSharedDirty();renderSharedSettings();
     document.querySelector('#shared-routes .route-card:last-child [data-route-dest]')?.focus();
   }

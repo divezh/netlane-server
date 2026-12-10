@@ -48,6 +48,8 @@ type ServerRoute struct {
 	Server       string   `json:"server"`
 	Destinations []string `json:"destinations"`
 	Applications []string `json:"applications"`
+	// MacApplications are macOS process names as Activity Monitor shows them («Telegram»).
+	MacApplications []string `json:"macos_applications"`
 }
 
 const (
@@ -88,6 +90,12 @@ func canonicalDestination(value string) string {
 }
 
 // validProcessName is a bare program file name such as "telegram.exe"; on macOS the client drops ".exe".
+// validMacProcessName accepts a macOS executable name: no path, no control characters.
+func validMacProcessName(name string) bool {
+	return name != "" && len(name) <= 255 && name != "." && name != ".." && !strings.Contains(name, "/") &&
+		strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
 func validProcessName(name string) bool {
 	lower := strings.ToLower(name)
 	return len(name) >= 5 && len(name) <= 255 && strings.HasSuffix(lower, ".exe") && !strings.ContainsAny(name, "\\/:*?\"<>|") && strings.IndexFunc(name, unicode.IsControl) < 0
@@ -280,10 +288,10 @@ func (settings *ClientSettings) Validate() error {
 	servers := map[string]bool{}
 	for i := range settings.ServerRoutes {
 		route := &settings.ServerRoutes[i]
-		if !sharedID.MatchString(route.Server) || servers[route.Server] || len(route.Destinations) > MaxRouteDestinations || len(route.Applications) > MaxRouteApplications {
+		if !sharedID.MatchString(route.Server) || servers[route.Server] || len(route.Destinations) > MaxRouteDestinations || len(route.Applications) > MaxRouteApplications || len(route.MacApplications) > MaxRouteApplications {
 			return ErrClientSettings
 		}
-		if len(route.Destinations) == 0 && len(route.Applications) == 0 {
+		if len(route.Destinations) == 0 && len(route.Applications) == 0 && len(route.MacApplications) == 0 {
 			return ErrClientSettings
 		}
 		servers[route.Server] = true
@@ -305,11 +313,23 @@ func (settings *ClientSettings) Validate() error {
 			apps[strings.ToLower(name)] = true
 			route.Applications[j] = name
 		}
+		macApps := map[string]bool{}
+		for j, name := range route.MacApplications {
+			name = strings.TrimSpace(name)
+			if !validMacProcessName(name) || macApps[strings.ToLower(name)] {
+				return ErrClientSettings
+			}
+			macApps[strings.ToLower(name)] = true
+			route.MacApplications[j] = name
+		}
 		if route.Destinations == nil {
 			route.Destinations = []string{}
 		}
 		if route.Applications == nil {
 			route.Applications = []string{}
+		}
+		if route.MacApplications == nil {
+			route.MacApplications = []string{}
 		}
 	}
 	if settings.ServerRoutes == nil {
