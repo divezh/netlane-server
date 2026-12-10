@@ -33,6 +33,7 @@ git -C research/upstream apply ../../upstream/patches/0007-block-bittorrent.patc
 git -C research/upstream apply ../../upstream/patches/0008-http3-deferred-response.patch
 git -C research/upstream apply ../../upstream/patches/0009-quic-socket-buffers.patch
 git -C research/upstream apply ../../upstream/patches/0010-url-security-update.patch
+git -C research/upstream apply ../../upstream/patches/0011-serde-json-security-update.patch
 docker build -t tt-upstream-test -f deploy/ci/upstream.Dockerfile deploy/ci
 docker run --rm -v "$PWD/research/upstream:/src" tt-upstream-test \
   bash -c 'cargo fmt --all -- --check && cargo clippy --locked -- -D warnings && cargo test --locked --workspace'
@@ -47,5 +48,7 @@ docker run --rm -v "$PWD/research/upstream:/src" tt-upstream-test \
 Патч `0009-quic-socket-buffers.patch` запрашивает через `SO_RCVBUF`/`SO_SNDBUF` буферы QUIC-сокета по 4 МиБ, если фактический размер меньше. Лимиты ОС сохраняются; ошибки настройки не останавливают VPN. Журнал содержит фактические размеры, которые Linux может показывать удвоенными из-за учёта служебных данных. Тесты используют реальные UDP-сокеты: увеличение маленьких очередей, передача пакета и повторная настройка без изменения полученных размеров. Подробности диагностики скорости — в [HTTP3.md](../docs/HTTP3.md#низкая-скорость-и-udp-буферы).
 
 Патч `0006-dependency-security-updates.patch` меняет `Cargo.lock` и одну строку `lib/src/icmp_forwarder.rs` (`AsyncFd::register` вместо устаревшего небезопасного `AsyncFd::new`, RUSTSEC-2026-0386): h2 0.4.20, rustls 0.23.46, rustls-webpki 0.103.17, webpki-roots 1.0.12, tokio 1.54.1, rustix 1.1.6, quinn-proto 0.11.19, quinn-udp 0.5.16 — исправления известных уязвимостей (RustSec). Остаётся h2 0.3.27 (прямая зависимость upstream, исправления для ветки 0.3 нет; уязвимость низкой важности) — CI проверяет остальное `cargo audit`.
+
+Патч `0011-serde-json-security-update.patch` меняет только `Cargo.lock`: serde_json 1.0.151 → 1.0.157 (RUSTSEC-2026-0649, -0650, -0659: переполнение стека на вложенном JSON, пропуск проверки `RawValue`, не-UTF-8 в сообщении об ошибке) и новая зависимость serde_json — foldhash 0.2.0.
 
 Патч `0007-block-bittorrent.patch` добавляет блокировку BitTorrent (`lib/src/p2p_filter.rs`): TCP-поток пользователя, который начинается с рукопожатия BitTorrent или HTTP-анонса трекеру (`GET …announce?info_hash=`), закрывается; UDP-датаграммы DHT (KRPC) и UDP-трекеров отбрасываются. Переключатель — команда `{"op":"policy","block_bittorrent":bool}` управляющего сокета; значение хранится в состоянии endpoint (поле пишется, только когда блокировка выключена) и видно в `status` как `policy` со счётчиками `blocked_streams` и `blocked_datagrams`.
