@@ -68,6 +68,7 @@ jobs:
           git -C research/upstream apply ../../upstream/patches/0008-http3-deferred-response.patch
           git -C research/upstream apply ../../upstream/patches/0009-quic-socket-buffers.patch
           git -C research/upstream apply ../../upstream/patches/0010-url-security-update.patch
+          git -C research/upstream apply ../../upstream/patches/0011-serde-json-security-update.patch
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
