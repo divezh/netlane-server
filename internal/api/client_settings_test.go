@@ -132,14 +132,15 @@ func TestClientSettingsServerRoutes(t *testing.T) {
 	}
 	settings.ServerRoutes = []store.ServerRoute{
 		{Server: "main", Destinations: []string{" Example.COM ", "*.example.org"}},
-		{Server: allowedID, Destinations: []string{"203.0.113.0/24"}, Applications: []string{"Telegram.exe"}},
+		{Server: allowedID, Destinations: []string{"203.0.113.0/24"}, Applications: []string{"Telegram.exe"}, MacApplications: []string{" Telegram ", "Google Chrome"}},
 		{Server: deniedID, Destinations: []string{"denied.example"}},
 	}
 	saved, err := f.db.SaveClientSettings(ctx, "admin", settings)
 	if err != nil {
 		t.Fatal("save", err)
 	}
-	if saved.ServerRoutes[0].Destinations[0] != "example.com" || saved.ServerRoutes[2].Applications == nil {
+	if saved.ServerRoutes[0].Destinations[0] != "example.com" || saved.ServerRoutes[2].Applications == nil || saved.ServerRoutes[2].MacApplications == nil ||
+		saved.ServerRoutes[1].MacApplications[0] != "Telegram" {
 		t.Fatal("routes are not canonical", saved.ServerRoutes)
 	}
 	token, err := f.db.Subscription(ctx, "admin", bob.ID, false)
@@ -163,6 +164,9 @@ func TestClientSettingsServerRoutes(t *testing.T) {
 		{{Server: "main", Destinations: []string{"2001:db8::/32"}}},
 		{{Server: "main", Applications: []string{"C:\\Apps\\telegram.exe"}}},
 		{{Server: "main", Destinations: []string{"example.com", "EXAMPLE.com"}}},
+		{{Server: "main", MacApplications: []string{"/Applications/Telegram.app"}}},
+		{{Server: "main", MacApplications: []string{"Telegram", "telegram"}}},
+		{{Server: "main", MacApplications: []string{"bad\nname"}}},
 	} {
 		attempt := saved
 		attempt.ServerRoutes = bad
@@ -170,7 +174,13 @@ func TestClientSettingsServerRoutes(t *testing.T) {
 			t.Fatal("invalid server routes accepted", bad, err)
 		}
 	}
-	attempt := saved
+	macOnly := saved
+	macOnly.ServerRoutes = []store.ServerRoute{{Server: "main", MacApplications: []string{"Telegram"}}}
+	stored, err := f.db.SaveClientSettings(ctx, "admin", macOnly)
+	if err != nil || stored.ServerRoutes[0].Destinations == nil || stored.ServerRoutes[0].Applications == nil {
+		t.Fatal("a route with macOS programs only is valid", err)
+	}
+	attempt := stored
 	attempt.ServerRoutes = nil
 	if cleared, err := f.db.SaveClientSettings(ctx, "admin", attempt); err != nil || cleared.ServerRoutes == nil || len(cleared.ServerRoutes) != 0 {
 		t.Fatal("cleared routes must be stored as empty", err)
