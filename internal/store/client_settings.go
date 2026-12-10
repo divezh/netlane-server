@@ -36,6 +36,32 @@ type ClientSettings struct {
 	Revision   int64           `json:"revision"`
 	DNSServers []string        `json:"dns_servers"`
 	RuleSets   []SharedRuleSet `json:"rule_sets"`
+	// BypassNetworks never enter the Netlane tunnel on clients: an office or another VPN keeps them.
+	BypassNetworks []string `json:"bypass_networks"`
+}
+
+// MaxBypassNetworks bounds the networks every client leaves out of its tunnel.
+const MaxBypassNetworks = 64
+
+// canonicalBypassNetwork accepts an IPv4 address or network of /8 and longer: a shorter one would
+// take most of the internet out of the VPN. It returns the network address form, "" when invalid.
+func canonicalBypassNetwork(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 18 {
+		return ""
+	}
+	prefix, err := netip.ParsePrefix(value)
+	if err != nil {
+		ip, ipErr := netip.ParseAddr(value)
+		if ipErr != nil {
+			return ""
+		}
+		prefix = netip.PrefixFrom(ip, ip.BitLen())
+	}
+	if !prefix.Addr().Is4() || prefix.Bits() < 8 {
+		return ""
+	}
+	return prefix.Masked().String()
 }
 
 var sharedDomain = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
@@ -135,6 +161,21 @@ func (settings *ClientSettings) Validate() error {
 		}
 		seen[dns] = true
 		settings.DNSServers[i] = dns
+	}
+	if len(settings.BypassNetworks) > MaxBypassNetworks {
+		return ErrClientSettings
+	}
+	seen = map[string]bool{}
+	for i, network := range settings.BypassNetworks {
+		network = canonicalBypassNetwork(network)
+		if network == "" || seen[network] {
+			return ErrClientSettings
+		}
+		seen[network] = true
+		settings.BypassNetworks[i] = network
+	}
+	if settings.BypassNetworks == nil {
+		settings.BypassNetworks = []string{}
 	}
 	seen = map[string]bool{}
 	names := map[string]bool{}
