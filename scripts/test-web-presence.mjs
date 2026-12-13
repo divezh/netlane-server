@@ -282,6 +282,32 @@ try {
   assert.equal(await page.evaluate(()=>liveTraffic.current),null);
   await page.evaluate(()=>sampleLiveTraffic({clients:[],observed_at:new Date(Date.now()+120000).toISOString()}));
   assert.equal(await page.evaluate(()=>liveTraffic.current),null);
+  // One account's session closing resets only that account: the others keep an honest speed.
+  await page.evaluate(()=>{resetLiveTraffic();const t=Date.now();
+    sampleLiveTraffic({clients:[{username:'employee',sessions:1,inbound:1000,outbound:1000},{username:'admin',sessions:1,inbound:1000,outbound:1000}],observed_at:new Date(t).toISOString()});
+    sampleLiveTraffic({clients:[{username:'employee',sessions:1,inbound:16000,outbound:31000},{username:'admin',sessions:1,inbound:10,outbound:10}],observed_at:new Date(t+15000).toISOString()});});
+  assert.deepEqual(await page.evaluate(()=>liveTraffic.current),{download:2000,upload:1000});
+  // A sample without a rate keeps the last measured speed in the header, marked with its time.
+  await page.evaluate(()=>{sampleLiveTraffic(null);location.hash='overview';render();});
+  await page.locator('.overview-metrics').waitFor();
+  assert.match(await page.locator('.live-rates strong').first().textContent(),/2,0 КиБ\/с/);
+  assert.match(await page.locator('.live-rates').textContent(),/замер в/);
+  // «Сейчас» lists only connected users; the rest are counted, not listed.
+  clients = [{username:'employee',sessions:1,inbound:1,outbound:1}];
+  await page.evaluate(()=>load());
+  assert.equal(await page.locator('.live-traffic-table tbody tr').count(),1);
+  assert.match(await page.locator('.overview-live-details .table-foot').textContent(),/Не в сети: 1/);
+  // Monthly usage: the biggest consumer first, with its share of the month.
+  await page.evaluate(()=>{state.usage={...state.usage,totals:{charged_bytes:6,download_bytes:5,upload_bytes:1},records:[{user_id:'u0',charged_bytes:1},{user_id:'u1',charged_bytes:5}]};refreshView();});
+  assert.equal(await page.locator('.overview-traffic-table tbody tr strong').first().textContent(),'employee');
+  assert.match(await page.locator('.overview-traffic-table tbody tr').first().textContent(),/83,3%/);
+  // Client versions: platform from the category, tiers against the latest stable release.
+  await page.evaluate(()=>{state.clientRelease={version:'0.9.20'};state.statistics={...state.statistics,clients:[{name:'Netlane Windows 0.9.6',count:4},{name:'Netlane macOS 0.9.20',count:1},{name:'Netlane 0.9.19',count:1},{name:'Clash',count:1}]};refreshView();});
+  assert.equal(await page.locator('.client-ring strong').textContent(),'1 из 7');
+  const firstClient=await page.locator('.client-statistics tbody tr').first().textContent();
+  assert.match(firstClient,/Netlane 0\.9\.6/);assert.match(firstClient,/Windows/);assert.match(firstClient,/устарела/);
+  assert.match(await page.locator('.client-legend').textContent(),/Недавние1 · 14,3%/);
+  await page.screenshot({path:path.join(output,'overview-folds.png'),fullPage:true});
   // A node is attached to groups from its own row; an unrestricted group cannot be excluded.
   nodes=[{id:'wars',name:'Warsaw',domain:'wars.example.com',online:true}];
   await page.evaluate(()=>load());

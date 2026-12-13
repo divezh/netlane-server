@@ -299,10 +299,15 @@ func (s *Store) RecordSubscriptionVisit(ctx context.Context, at time.Time, token
 			break
 		}
 	}
-	// The Windows client sends "Netlane/X.Y.Z": the version stays bounded (three short numbers),
-	// so the category set is still small and the panel can show who has not updated.
+	// Netlane clients send "Netlane/X.Y.Z"; macOS adds "(macOS)" (since its first release), Windows
+	// adds nothing. The version stays bounded (three short numbers) and the platform is one of two,
+	// so the category set is still small and the panel can show who has not updated, and where.
 	if m := netlaneVersion.FindStringSubmatch(ua); m != nil {
-		app = "Netlane " + m[1]
+		platform := "Windows"
+		if strings.Contains(ua, "(macos)") {
+			platform = "macOS"
+		}
+		app = "Netlane " + platform + " " + m[1]
 	}
 	_, err := s.db.ExecContext(ctx, "INSERT INTO subscription_visits(day,token_hash,client) VALUES(?,?,?) ON CONFLICT(day,token_hash) DO UPDATE SET client=excluded.client", at.UTC().Format("2006-01-02"), secretHash(token), app)
 	return err

@@ -59,7 +59,7 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 		tlsConn := tls.Client(tcpConn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 		hsErr := tlsConn.HandshakeContext(ctx)
 		if hsErr == nil {
-			out.Checks = append(out.Checks, check{"TLS 443", "ok", "TLS-рукопожатие успешно, сертификат проверен."})
+			out.Checks = append(out.Checks, vpnCertificateCheck(tlsConn.ConnectionState().PeerCertificates, time.Now()))
 		} else {
 			out.Checks = append(out.Checks, check{"TLS 443", "warn", "Порт 443 открыт, но проверка сертификата не прошла (" + hsErr.Error() + ")."})
 		}
@@ -81,11 +81,9 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 5. Country database for client flags. Its absence is not a fault of the server,
-	// but it is the reason no flags are drawn at all, so it must be visible.
-	if s.geo.Available() {
-		out.Checks = append(out.Checks, check{"База стран", "ok", "Загружена: панель рисует флаги клиентов."})
-	} else {
+	// 5. Country database for client flags. It is not about the server's health, so it is listed
+	// only when missing: that is the reason no flags are drawn at all.
+	if !s.geo.Available() {
 		out.Checks = append(out.Checks, check{"База стран", "warn", "Не найдена: флаги клиентов не рисуются. Установите базу командой geoip-update или перезапустите панель."})
 	}
 
@@ -115,6 +113,21 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	respond(w, 200, out)
+}
+
+// vpnCertificateCheck reports the verified VPN certificate together with its expiry: when it lapses,
+// every client loses the server at once, so the owner sees the date well in advance.
+func vpnCertificateCheck(chain []*x509.Certificate, now time.Time) check {
+	if len(chain) == 0 {
+		return check{"TLS 443", "ok", "TLS-рукопожатие успешно, сертификат проверен."}
+	}
+	notAfter := chain[0].NotAfter
+	days := int(notAfter.Sub(now).Hours() / 24)
+	until := notAfter.Local().Format("02.01.2006")
+	if days <= 14 {
+		return check{"TLS 443", "warn", "Сертификат проверен, но истекает " + until + " (через " + strconv.Itoa(days) + " дн.). Проверьте автопродление: systemctl status certbot.timer."}
+	}
+	return check{"TLS 443", "ok", "TLS-рукопожатие успешно, сертификат действителен до " + until + " (ещё " + strconv.Itoa(days) + " дн.)."}
 }
 
 func resolv(host string, ctx context.Context) ([]string, error) {

@@ -121,10 +121,10 @@ func TestUserListShowsLastClientVersion(t *testing.T) {
 	s.RecordSubscriptionVisit(ctx, day.Add(24*time.Hour), token, "Netlane/0.6.2")
 	s.RecordSubscriptionVisit(ctx, day, "someone-else", "Netlane/0.6.2 (Windows; x"+strings.Repeat("9", 600)+")")
 	users, err := s.List(ctx)
-	if err != nil || len(users) != 1 || users[0].Client != "Netlane 0.6.2" || users[0].ClientDay != "2026-11-10" {
+	if err != nil || len(users) != 1 || users[0].Client != "Netlane Windows 0.6.2" || users[0].ClientDay != "2026-11-10" {
 		t.Fatalf("%+v %v", users, err)
 	}
-	for ua, want := range map[string]string{"Netlane/0.6.2": "Netlane 0.6.2", "Netlane/1": "Netlane", "Netlane/0.6.2.1": "Netlane", "TrustTunnel/1.1": "TrustTunnel"} {
+	for ua, want := range map[string]string{"Netlane/0.6.2": "Netlane Windows 0.6.2", "Netlane/0.9.20 (macOS)": "Netlane macOS 0.9.20", "Netlane/1": "Netlane", "Netlane/0.6.2.1": "Netlane", "TrustTunnel/1.1": "TrustTunnel"} {
 		s.RecordSubscriptionVisit(ctx, day, "probe", ua)
 		var got string
 		s.db.QueryRow("SELECT client FROM subscription_visits WHERE token_hash=? AND day=?", secretHash("probe"), "2026-11-09").Scan(&got)

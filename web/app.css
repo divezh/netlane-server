@@ -355,3 +355,30 @@ img.qr{display:block;width:184px;height:184px;margin:12px auto 4px;border-radius
 .statistics-metrics .online-link{color:inherit;text-decoration:none}
 .online-link .value{text-decoration:underline;text-decoration-color:var(--border);text-underline-offset:4px}
 .online-link:hover .value,.online-link:focus-visible .value{color:var(--accent);text-decoration-color:currentColor}
+/* Обзор: раскрывающиеся блоки оформлены как карточки, чтобы не выглядеть отдельным интерфейсом. */
+.overview-fold{margin-top:16px;color:var(--text)}
+.overview-fold>summary{list-style:none;display:flex;align-items:center;gap:12px;cursor:pointer;padding:14px 18px;margin:0;background:var(--surface);border:1px solid var(--border);border-radius:13px;color:var(--text);font-weight:500}
+.overview-fold>summary::-webkit-details-marker{display:none}
+.overview-fold>summary::before{content:'';flex:none;width:7px;height:7px;margin:0 2px 2px 0;border-right:1.6px solid var(--muted);border-bottom:1.6px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+.overview-fold[open]>summary::before{transform:rotate(45deg);margin-bottom:4px}
+.overview-fold>summary:hover{border-color:var(--edge)}
+.overview-fold[open]>summary{margin-bottom:16px}
+.overview-fold .live-speed-details>.panel{margin-top:0}
+.fold-meta{margin-left:auto;color:var(--muted);font-size:13px;font-weight:400;text-align:right}
+@media(prefers-reduced-motion:reduce){.overview-fold>summary::before{transition:none}}
+.traffic-chart .upload_bytes{color:#56c6a6}.chart-legend span+span::before{background:#56c6a6}
+.traffic-chart .month-bar{fill:currentColor}.traffic-chart svg .month-value{fill:var(--text);font-size:11px}
+.live-speed,.overview-traffic-table td:last-child{white-space:nowrap}.usage-limits-inline{display:none}.live-rates small{display:block;margin-top:3px;font-size:11.5px}
+.panel-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px 18px}
+.inline-field{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;font-weight:400}.inline-field select{width:auto;min-height:34px;margin:0;font-size:13px}
+.usage-total{margin:-4px 0 4px;font-size:13px}.usage-total strong{color:var(--text);font-weight:600}
+.share-cell{display:inline-flex;align-items:center;justify-content:flex-end;gap:10px}.share-cell small{display:inline;min-width:42px;text-align:right}
+.share-bar{display:inline-block;width:96px;height:5px;border-radius:3px;background:var(--border);overflow:hidden}.share-bar i{display:block;height:100%;background:var(--accent)}
+.tag{display:inline-block;margin-right:6px;padding:2px 8px;border-radius:20px;background:#22262d;color:var(--muted);font-size:11.5px;line-height:1.5;white-space:nowrap}.tag.ok{background:#12333a;color:var(--accent)}.tag.warn{background:#3a2e14;color:#e7be6b}.tag.muted{background:#22262d;color:var(--muted)}
+.table-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px}.table-foot:empty{display:none}.table-foot a{color:var(--accent)}
+.health-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-4px 0 16px}
+.health .tag{margin-right:8px}
+.client-legend{display:grid;gap:6px;margin-top:16px;color:var(--muted);font-size:12px}.client-legend span{display:flex;align-items:center}.client-legend b{margin-left:auto;padding-left:12px;color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+.client-name{white-space:nowrap}.client-platform{margin:0 8px;color:var(--muted);font-size:12px}
+.help{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:6px;border:1px solid var(--edge);border-radius:50%;font-size:10.5px;vertical-align:1px;cursor:help}
+@media(max-width:640px){.overview-fold>summary{padding:12px 14px}.fold-meta{font-size:12px}.share-bar{width:44px}.rate-up{display:block}.client-platform{margin:0 6px 0 0}.client-statistics td:first-child{white-space:normal}.client-name{display:block}.traffic-chart .panel-head{flex-wrap:wrap}.overview-live-details .fold-meta{display:none}.rate-sep{display:none}.live-traffic-table th:nth-child(2),.live-traffic-table td:nth-child(2),.live-traffic-table th:nth-child(4),.live-traffic-table td:nth-child(4),.overview-traffic-table th:nth-child(2),.overview-traffic-table td:nth-child(2),.overview-traffic-table th:nth-child(3),.overview-traffic-table td:nth-child(3){display:none}.usage-limits-inline{display:block;margin-top:6px}.overview-traffic-table,.live-traffic-table{min-width:0}.panel-tools{width:100%;justify-content:space-between}.usage-panel .panel-head{flex-wrap:wrap}.health-meta{flex-wrap:wrap}}
