@@ -133,3 +133,38 @@ func TestUserListShowsLastClientVersion(t *testing.T) {
 		}
 	}
 }
+
+// History written before 0.8.1 had download and upload swapped; the migration fixes it exactly once.
+func TestTrafficDirectionMigrationSwapsHistoryOnce(t *testing.T) {
+	s, path := openTest(t)
+	if _, err := s.db.Exec("DELETE FROM meta WHERE key='traffic_direction_fixed'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO location_statistics_samples(source,at,data) VALUES('main',1,'{"at":1,"download":10,"upload":90}'),('wars',1,'{"at":1,"download":null,"upload":null,"cpu":5}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO location_statistics_baseline(source,at,counters) VALUES('main',1,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // the second open must not swap the rows back
+		other, err := Open(path, bytes.Repeat([]byte{1}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		other.Close()
+	}
+	var main, node string
+	s.db.QueryRow("SELECT data FROM location_statistics_samples WHERE source='main'").Scan(&main)
+	s.db.QueryRow("SELECT data FROM location_statistics_samples WHERE source='wars'").Scan(&node)
+	if !strings.Contains(main, `"download":90`) || !strings.Contains(main, `"upload":10`) {
+		t.Fatalf("main sample not swapped: %s", main)
+	}
+	if !strings.Contains(node, `"cpu":5`) || strings.Contains(node, `"download":0`) {
+		t.Fatalf("sample without traffic changed: %s", node)
+	}
+	var baselines int
+	s.db.QueryRow("SELECT COUNT(*) FROM location_statistics_baseline").Scan(&baselines)
+	if baselines != 0 {
+		t.Fatalf("baselines kept: %d", baselines)
+	}
+}

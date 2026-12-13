@@ -181,7 +181,8 @@ function sampleLiveTraffic(metrics) {
         // One account's counters drop when one of its sessions closes: that account starts a new
         // baseline, the others still have honest rates. Only a drop everywhere is an engine reset.
         if(now.inbound<old.inbound||now.outbound<old.outbound){reset++;continue;}
-        const rate={download:(now.outbound-old.outbound)/seconds,upload:(now.inbound-old.inbound)/seconds};
+        // The endpoint's inbound counter is traffic sent to the client (TrustTunnel's "Incoming").
+        const rate={download:(now.inbound-old.inbound)/seconds,upload:(now.outbound-old.outbound)/seconds};
         liveTraffic.rates.set(name,rate);current.download+=rate.download;current.upload+=rate.upload;
       }
       if(compared&&reset===compared)current=null;
@@ -240,11 +241,11 @@ function liveTrafficView(){
     <p class="hint">Главный сервер. «С запуска движка» — счётчики VPN, не месячный расход. Скорость — средняя между последними замерами; у нового подключения она появится со следующего замера.</p></section>`;
 }
 const statisticPeriods={'1h':'1ч','6h':'6ч','24h':'24ч','7d':'7д','30d':'30д'};
-const chartNames={download:'К клиентам',upload:'От клиентов',online:'Уникальные пользователи',cpu:'Загрузка CPU',memory:'Память',disk:'Диск'};
+const chartNames={download:'К клиентам',upload:'От клиентов',online:'Онлайн',cpu:'CPU',memory:'Память',disk:'Диск'};
 // Верх шкалы — ровное число в тех же единицах, что и подписи (КиБ/МиБ/ГиБ), а не 14,3 МиБ.
 function niceFloat(value){const base=Math.pow(10,Math.floor(Math.log10(Math.max(1,value)))),meter=value/base;for(const step of [1,1.2,1.5,1.8,2,2.2,2.5,2.8,3,3.5,4,4.5,5,6,7,8,9,10])if(meter<=step)return step*base;return 10*base;}
 function niceBytes(value){const unit=Math.pow(1024,Math.min(5,Math.max(0,Math.floor(Math.log(Math.max(1,value))/Math.log(1024)))));return niceFloat(value/unit)*unit;}
-function statisticsChart(points,key,{percent=false,bars=false,second=null}={}){
+function statisticsChart(points,key,{percent=false,bars=false,second=null,tone=''}={}){
   // Длинные периоды сервер отдаёт по ~360 интервалов: в столбцах это доли пикселя и «мелкий
   // график». Столбцы группируются так, чтобы каждый был не уже ~9 единиц (около 7 px).
   if(bars&&points.length>90){
@@ -273,7 +274,8 @@ function statisticsChart(points,key,{percent=false,bars=false,second=null}={}){
   // и все ненулевые столбцы уходили за верх как «выше шкалы».
   const ranked=bars?values.filter(v=>v>0).sort((a,b)=>a-b):[];
   const percentile=ranked.length?ranked[Math.min(ranked.length-1,Math.floor(ranked.length*.95))]:1;
-  const max=percent?100:bars?niceBytes(percentile*1.08):Math.max(3,Math.ceil(rawMax/3)*3);
+  const axis=bars?byteAxis(percentile*1.08):null;
+  const max=percent?100:bars?axis.max:Math.max(3,Math.ceil(rawMax/3)*3);
   const clipped=Boolean(bars&&rawMax>max);
   const first=points[0].at,last=points.at(-1).at;
   const x=p=>first===last?338:74+(p.at-first)/(last-first)*528;
@@ -295,14 +297,15 @@ function statisticsChart(points,key,{percent=false,bars=false,second=null}={}){
   const rounded=columnWidth>=3?1:0;
   // Зона наведения шире шага и перекрывает соседние: нужный столбец ищется по близости центра, не по порядку в DOM.
   const hitWidth=Math.max(step,8);
-  const hits=points.map(p=>{const rows=[span(p)];if(p[key]!=null)rows.push(`${name}~${label(p[key])}`);if(second&&p[second]!=null)rows.push(`${chartNames[second]||second}~${bytes(p[second])}`);return `<rect class="chart-hit" x="${x(p)-columnWidth/2-hitWidth/2}" y="40" width="${hitWidth}" height="142" data-tip="${escapeHTML(rows.join('|'))}"/>`;}).join('');
+  const toneColor={cpu:'#ae9afa',memory:'#69b7ff'}[tone]||'var(--accent)';
+  const hits=points.map(p=>{const rows=[span(p)];if(p[key]!=null)rows.push(`${name}~${label(p[key])}~${toneColor}`);if(second&&p[second]!=null)rows.push(`${chartNames[second]||second}~${bytes(p[second])}~#56c6a6`);return `<rect class="chart-hit" x="${x(p)-columnWidth/2-hitWidth/2}" y="40" width="${hitWidth}" height="142" data-at="${p.at}" data-tip="${escapeHTML(rows.join('|'))}"/>`;}).join('');
   const series=(field,cls)=>{
     let segments=[],segment=[];let previous=null;
     const nominal=(last-first)/Math.max(1,points.length-1);
     for(const p of points){if(p[field]==null||(previous&&p.at-previous>Math.max(150,nominal*2.5))){if(segment.length)segments.push(segment);segment=[];}if(p[field]!=null)segment.push(p);previous=p.at;}
     if(segment.length)segments.push(segment);
-    // Точки на плотном графике сливались в сплошную полосу, поэтому рисуются только там, где различимы.
-    const markers=step>=6;
+    // Линии рисуются без точек: значения конкретного интервала — в подсказке под курсором.
+    const markers=false;
     return `<g class="${cls}">${segments.map(ps=>`<polyline points="${ps.map(p=>`${x(p)},${y(p[field])}`).join(' ')}"/>${markers?ps.map(p=>`<circle cx="${x(p)}" cy="${y(p[field])}" r="2"/>`).join(''):''}`).join('')}</g>`;
   };
   const columns=bars?points.map(p=>{
@@ -312,16 +315,16 @@ function statisticsChart(points,key,{percent=false,bars=false,second=null}={}){
     // Выше шкалы: столбец светлый на всю высоту, точный пик — в бейдже над графиком.
     if(total>max)return `<g><rect class="bar-clipped" x="${left}" y="40" width="${columnWidth}" height="142"/><path class="chart-peak" d="M${left+columnWidth/2},37 l4,-5 -8,0 z"/></g>`;
     return `<g>${down>0?`<rect class="statistics-download" x="${left}" y="${bottom}" width="${columnWidth}" height="${182-bottom}" rx="${rounded}"/>`:''}${up>0?`<rect class="statistics-upload" x="${left}" y="${top}" width="${columnWidth}" height="${bottom-top}" rx="${rounded}"/>`:''}</g>`;
-  }).join(''):series(key,'download_bytes');
+  }).join(''):series(key,tone?`tone-${tone}`:'download_bytes');
   const ticks=first===last?[points[0]]:[0,.33,.66,1].map(f=>points[Math.round(f*(points.length-1))]);
   // Над графиком без бейджа «выше шкалы» нечего показывать: верхний отступ срезается (fitTrafficCharts).
   return `<svg viewBox="0 0 620 222" role="img"${clipped?'':' data-top="28"'} aria-label="${bars?'Потребление':'История'}: ${escapeHTML(name)}${second?` и ${escapeHTML(chartNames[second]||second)}`:''}">
     <rect class="chart-surface" x="74" y="40" width="528" height="142"/>
-    ${(percent?[0,.25,.5,.75,1]:[0,1/3,2/3,1]).map(i=>`<line x1="74" x2="602" y1="${y(max*i)}" y2="${y(max*i)}" class="chart-grid"/><text class="chart-value" x="0" y="${y(max*i)+4}">${escapeHTML(label(max*i))}</text>`).join('')}
+    ${(axis?axis.ticks:(percent?[0,.25,.5,.75,1]:[0,1/3,2/3,1]).map(i=>({value:max*i,label:label(max*i)}))).map(t=>`<line x1="74" x2="602" y1="${y(t.value)}" y2="${y(t.value)}" class="chart-grid"/><text class="chart-value" x="0" y="${y(t.value)+4}">${escapeHTML(t.label)}</text>`).join('')}
     ${columns}
     ${hits}
     <line class="chart-cursor" x1="0" x2="0" y1="40" y2="182" data-css="display:none"/>
-    ${ticks.map((p,i)=>`<text class="chart-tick" x="${x(p)}" y="211" text-anchor="${i===0?'start':(i===ticks.length-1?'end':'middle')}">${tickText(p.at)}</text>`).join('')}</svg>
+    ${ticks.map((p,i)=>`<text class="chart-tick" x="${x(p)}" y="211" text-anchor="${i===0?'start':(i===ticks.length-1?'end':'middle')}">${i===0&&last-first<=86400&&day(first)!==day(last)?`${day(p.at)} ${clock(p.at)}`:tickText(p.at)}</text>`).join('')}</svg>
     ${clipped?`<span class="chart-badge">пик ${escapeHTML(bytes(rawMax))} · выше шкалы</span>`:''}`;
 }
 // Версия Netlane и платформа из категории подписки: «Netlane macOS 0.9.20», «Netlane 0.9.6» (до 0.8.0 без платформы).
@@ -340,7 +343,7 @@ function clientStatistics(report){
   const centre=latest&&total?`<strong>${number(tiers[0])} из ${number(total)}</strong><small>на актуальной<br>${escapeHTML(latest.join('.'))}</small>`:`<strong>${report?number(total):'—'}</strong><small>${tokensWord(total)} за день</small>`;
   const legend=total?`<div class="client-legend">${tiers.map((count,i)=>count?`<span><i class="client-swatch" data-css="background:${clientTiers[i][1]}"></i>${clientTiers[i][0]}<b>${number(count)} · ${(count/total*100).toLocaleString('ru-RU',{maximumFractionDigits:1})}%</b></span>`:'').join('')}</div>`:'';
   const row=c=>{const tier=latest?clientTiers[c.tier]:null;const label=c.app?`Netlane ${c.app.version.join('.')}`:escapeHTML(c.name);
-    return `<tr><td><span class="client-name"><i class="client-swatch" data-css="background:${clientTiers[latest?c.tier:(c.app?1:3)][1]}"></i>${label}</span>${c.app?.platform?`<span class="client-platform">${c.app.platform}</span>`:''}${tier&&tier[2]?`<span class="${tier[3]}">${tier[2]}</span>`:''}</td><td class="num">${number(c.count)}</td><td class="num">${shareBar(c.count,total)}</td></tr>`;};
+    return `<tr><td><span class="client-name"><i class="client-swatch" data-css="background:${clientTiers[latest?c.tier:(c.app?1:3)][1]}"></i>${label}</span>${c.app?`<span class="client-platform${c.app.platform?'':' unknown'}" title="${c.app.platform?'':'Запрос сделан до обновления панели до 0.8.0: платформа не записана'}">${c.app.platform||'платформа ?'}</span>`:''}${tier&&tier[2]?`<span class="${tier[3]}">${tier[2]}</span>`:''}</td><td class="num">${number(c.count)}</td><td class="num">${shareBar(c.count,total)}</td></tr>`;};
   const unknown=clients.some(c=>c.name==='Не определено');
   return `<section class="panel client-statistics"><div class="panel-head"><h2>VPN-клиенты</h2><label class="statistics-date"><span>День (UTC)</span><input id="statistics-day" type="date" value="${escapeHTML(day)}" max="${new Date().toISOString().slice(0,10)}" min="${new Date(Date.now()-30*86400000).toISOString().slice(0,10)}" aria-label="День статистики VPN-клиентов, UTC"></label></div>
     <p class="hint">Приложения, которые забирали подписку за день. Это не активные подключения.<span class="help" tabindex="0" title="Один токен подписки считается один раз за UTC-день — по User-Agent последнего успешного запроса. Платформа видна с Netlane Server 0.8.0.${unknown?' «Не определено» — приложение не назвало себя.':''}">?</span></p>
@@ -422,28 +425,41 @@ function overview(){
   const sessions=isNode?(count==null?null:nodeSessions):state.metrics?.clients.reduce((sum,c)=>sum+c.sessions,0);
   const covered=report?.coverage_24h_seconds||0;
   const total=report?.clients.reduce((sum,c)=>sum+c.count,0);
-  const metrics=[['Онлайн сейчас',count==null?'—':number(count),sessions==null?'Нет данных':`${number(sessions)} ${connectionsWord(sessions)}`],
-    ['Трафик за 24ч',report&&covered?bytes(report.download_24h+report.upload_24h):'—',covered?`К клиентам ${bytes(report.download_24h)} · от них ${bytes(report.upload_24h)}`:'Нужны два замера'],
-    ['Загрузка CPU',pct(fresh?latest.cpu:null),latest?.cores?`${latest.cores} vCPU`:'Нет замера'],
-    ['Память',pct(fresh?memory(latest):null),fresh&&latest.memory_total?`${bytes(latest.memory_used)} из ${bytes(latest.memory_total)}`:'Нет замера'],
-    ['Диск',pct(fresh?disk(latest):null),fresh&&latest.disk_total?`${bytes(latest.disk_used)} из ${bytes(latest.disk_total)}`:'Нет замера'],
-    isNode?['Связь с нодой',(report?.node_online??selectedNode?.online)?'На связи':'Нет связи',latest?'Последний замер: '+new Date(latest.at*1000).toLocaleTimeString('ru-RU'):'Обновите агент ноды для сбора метрик']:['VPN-клиенты',total==null?'—':number(total),'Уникальных токенов за выбранный день']];
   const download=points.reduce((n,p)=>n+(p.download||0),0),upload=points.reduce((n,p)=>n+(p.upload||0),0);
-  const resourceCards=[['Загрузка CPU','cpu',pct(fresh?latest.cpu:null),latest?.cores?`${latest.cores} vCPU`:'Нет данных'],['Память','memory',pct(fresh?memory(latest):null),'Без освобождаемого файлового кэша'],['Диск','disk',pct(fresh?disk(latest):null),fresh&&latest.disk_total?`Свободно ${bytes(latest.disk_total-latest.disk_used)}`:'Файловая система панели']];
-  return `<section class="strip overview-metrics statistics-metrics">${metrics.map(([label,value,detail],index)=>{
-    const content=`<p>${label}</p><div class="value">${value}</div><small>${detail}</small>`;
+  const measured=points.some(p=>p.download!=null);
+  const period=statisticPeriods[state.statisticsPeriod]||state.statisticsPeriod;
+  const valuesOf=key=>points.map(p=>p[key]).filter(v=>v!=null).map(Number);
+  const average=list=>list.length?list.reduce((a,b)=>a+b,0)/list.length:null;
+  const peak=list=>list.length?Math.max(...list):null;
+  // Мини-график карточки: форма за период, без осей; цифры — в большом графике ниже.
+  const spark=(list,color)=>{if(list.length<2)return '';const lo=Math.min(...list),hi=Math.max(...list);return `<svg class="stat-spark" viewBox="0 0 82 34" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.7" points="${list.map((v,i)=>`${(i*82/(list.length-1)).toFixed(1)},${(30-(v-lo)*25/(hi-lo||1)).toFixed(1)}`).join(' ')}"/></svg>`;};
+  const diskShare=fresh?disk(latest):null;
+  const cards=[
+    ['Онлайн сейчас',count==null?'—':number(count),sessions==null?'Нет данных':`${number(sessions)} ${connectionsWord(sessions)}`,spark(valuesOf('online').slice(-36),'var(--accent)')],
+    [`Трафик за ${period}`,measured?bytes(download+upload):'—',measured?`Клиентам ${bytes(download)} · от них ${bytes(upload)}`:'Нужны два замера',spark(points.filter(p=>p.download!=null).map(p=>Number(p.download)+(Number(p.upload)||0)),'#56c6a6')],
+    ['Диск',pct(diskShare),fresh&&latest.disk_total?`${bytes(latest.disk_used)} из ${bytes(latest.disk_total)}`:'Нет замера',diskShare==null?'':`<span class="stat-meter" aria-hidden="true"><i data-css="width:${Math.min(100,diskShare).toFixed(1)}%"></i></span>`],
+    isNode?['Связь с нодой',(report?.node_online??selectedNode?.online)?'На связи':'Нет связи',latest?'Последний замер: '+new Date(latest.at*1000).toLocaleTimeString('ru-RU'):'Обновите агент ноды для сбора метрик','']:['VPN-клиенты',total==null?'—':number(total),'Уникальных токенов за день','']];
+  const cpus=valuesOf('cpu'),memories=valuesOf('memory'),online=valuesOf('online');
+  const legend=(...items)=>`<div class="chart-legend stat-legend">${items.filter(Boolean).join('')}</div>`;
+  const item=(label,value,tone)=>`<span${tone?` class="tone-${tone}"`:''}>${label} <b>${value}</b></span>`;
+  const chartPanel=(title,value,chart,foot)=>`<section class="panel traffic-chart"><div class="panel-head"><h2>${title}</h2><strong class="statistics-resource-value">${value}</strong></div>${chart}${foot}</section>`;
+  return `<section class="overview-metrics statistics-metrics stat-cards">${cards.map(([label,value,detail,visual],index)=>{
+    const content=`<p>${label}</p><div class="value">${value}</div><small>${detail}</small>${visual}`;
     if(index===0 && count!=null){
       const route=isNode?`#users/online/${encodeURIComponent(state.statisticsNode)}`:'#users/online';
       return `<a class="stat online-link" href="${route}" aria-label="Показать пользователей в сети: ${value}">${content}</a>`;
     }
     return `<div class="stat">${content}</div>`;
   }).join('')}</section>
-    <div class="statistics-controls">${selector}<div class="statistics-periods" role="group" aria-label="Период статистики">${Object.entries(statisticPeriods).map(([key,label])=>`<button data-statistics-period="${key}" aria-pressed="${state.statisticsPeriod===key}">${label}</button>`).join('')}</div><span class="hint">${isNode?'замеры примерно раз в минуту':'замеры раз в минуту'}</span></div>
+    <div class="statistics-controls">${selector}<div class="statistics-periods" role="group" aria-label="Период статистики">${Object.entries(statisticPeriods).map(([key,label])=>`<button data-statistics-period="${key}" aria-pressed="${state.statisticsPeriod===key}">${label}</button>`).join('')}</div><span class="hint">${latest&&!fresh?'<span class="warn">Последний замер устарел</span> · ':''}${isNode?'замеры примерно раз в минуту':'замеры раз в минуту'}</span></div>
     ${!report?'<p class="error">История статистики недоступна. Нажмите «Обновить».</p>':''}
-    <div class="split statistics-charts"><section class="panel traffic-chart"><div class="panel-head"><h2>Онлайн сейчас</h2><span class="hint">Уникальные пользователи</span></div>${statisticsChart(points,'online')}</section>
-    <section class="panel traffic-chart"><div class="panel-head"><h2>Потребление трафика</h2><span class="hint">К клиентам ${bytes(download)} · от клиентов ${bytes(upload)}</span></div>${statisticsChart(points,'download',{bars:true,second:'upload'})}<div class="chart-legend"><span>${chartNames.download}</span><span>${chartNames.upload}</span></div></section></div>
-    <p class="hint statistics-coverage">За последние 24ч измерено <strong>${Math.floor(covered/3600)} ч ${Math.floor(covered%3600/60)} мин</strong>.${covered<86310?' История неполная: время до установки, перерывы и сбросы счётчиков не восстанавливаются.':''} Данные только выбранной локации. Для метрик ноды обновите её агент; история начнёт накапливаться после обновления.</p>
-    <section class="statistics-resources"><div class="panel-head"><h2>Ресурсы сервера</h2>${latest&&!fresh?'<span class="warn">Последний замер устарел</span>':''}</div><div class="statistics-resource-grid">${resourceCards.map(([label,key,value,detail])=>`<section class="panel traffic-chart"><div class="panel-head"><h2>${label}</h2><strong class="statistics-resource-value">${value}</strong></div>${statisticsChart(points,key,{percent:true})}<p class="hint">${detail}</p></section>`).join('')}</div><p class="hint">Графики ресурсов показывают средние значения по интервалам; карточки — последний свежий замер.</p></section>
+    <div class="statistics-charts statistics-grid">
+    ${chartPanel('Онлайн',count==null?'—':number(count),statisticsChart(points,'online'),legend(online.length?item('Среднее',average(online).toLocaleString('ru-RU',{maximumFractionDigits:1})):'',online.length?item('Пик',number(peak(online))):''))}
+    ${chartPanel('Трафик',measured?bytes(download+upload):'—',statisticsChart(points,'download',{bars:true,second:'upload'}),legend(item(chartNames.download,bytes(download),'download'),item(chartNames.upload,bytes(upload),'upload')))}
+    ${chartPanel('Загрузка CPU',pct(fresh?latest.cpu:null),statisticsChart(points,'cpu',{percent:true,tone:'cpu'}),legend(cpus.length?item('Среднее',pct(average(cpus)),'cpu'):'',cpus.length?item('Пик',pct(peak(cpus))):'',latest?.cores?`<span>${latest.cores} vCPU</span>`:''))}
+    ${chartPanel('Память',pct(fresh?memory(latest):null),statisticsChart(points,'memory',{percent:true,tone:'memory'}),legend(fresh&&latest.memory_total?item('Занято',`${bytes(latest.memory_used)} из ${bytes(latest.memory_total)}`,'memory'):'',memories.length?item('Пик',pct(peak(memories))):''))}
+    </div>
+    <p class="hint statistics-coverage">За последние 24ч измерено <strong>${Math.floor(covered/3600)} ч ${Math.floor(covered%3600/60)} мин</strong>.${covered<86310?' История неполная: время до установки, перерывы и сбросы счётчиков не восстанавливаются.':''} Графики показывают средние по интервалам, карточки — последний свежий замер. Данные только выбранной локации; для метрик ноды обновите её агент. Память — без освобождаемого файлового кэша.</p>
     ${isNode?'':clientStatistics(report)}
     ${isNode?'':`<details class="overview-live-details overview-fold"><summary><span class="fold-title">Скорость и трафик сейчас</span><span class="fold-meta">${liveSummary()}</span></summary><div class="live-speed-details">${liveTrafficChart()}</div>${liveTrafficView()}</details>
     <details class="overview-history overview-fold"><summary><span class="fold-title">Расход по месяцам</span><span class="fold-meta">${usageSummary()}</span></summary>${trafficChart()}${trafficView()}</details>
@@ -1159,9 +1175,12 @@ document.addEventListener('click',event=>{
     notify('Обновление идёт дольше обычного. Журнал: journalctl -u trusttunnel-admin -n 50');
   })();
 });
-const chartTip=(()=>{let node=null;const colors=['var(--accent)','#56c6a6'];return{show(hit,x,y){if(!node){node=document.createElement('div');node.className='chart-tip';node.hidden=true;document.body.appendChild(node);}const parts=String(hit.dataset.tip||'').split('|');node.textContent='';const head=document.createElement('div');head.className='chart-tip-time';head.textContent=parts[0]||'';node.appendChild(head);parts.slice(1).forEach((part,index)=>{const[title,value]=part.split('~');const row=document.createElement('div');row.className='chart-tip-row';const swatch=document.createElement('span');swatch.className='chart-tip-swatch';swatch.style.background=colors[index%colors.length];const label=document.createElement('span');label.textContent=title||'';const amount=document.createElement('span');amount.textContent=value||'';row.append(swatch,label,amount);node.appendChild(row);});node.hidden=false;const width=node.offsetWidth,height=node.offsetHeight;node.style.left=Math.max(8,Math.min(x+16,innerWidth-width-8))+'px';node.style.top=Math.max(8,Math.min(y-height/2,innerHeight-height-8))+'px';},hide(){if(node)node.hidden=true;}};})();
-document.addEventListener('mousemove',event=>{const svg=event.target instanceof Element?event.target.closest('svg'):null;const hits=svg?svg.querySelectorAll('.chart-hit'):null;if(!hits||!hits.length){chartTip.hide();return;}const box=svg.getBoundingClientRect(),view=svg.viewBox.baseVal,pointer=view.x+(event.clientX-box.left)/box.width*(view.width||620);let hit=null,best=Infinity;for(const candidate of hits){const centre=Number(candidate.getAttribute('x'))+Number(candidate.getAttribute('width'))/2,distance=Math.abs(centre-pointer);if(distance<best){best=distance;hit=candidate;}}const cursor=svg.querySelector('.chart-cursor');if(cursor){const centre=Number(hit.getAttribute('x'))+Number(hit.getAttribute('width'))/2;cursor.setAttribute('x1',centre);cursor.setAttribute('x2',centre);cursor.style.display='';}chartTip.show(hit,event.clientX,event.clientY);});
-document.addEventListener('mouseout',event=>{const svg=event.target instanceof Element?event.target.closest('svg'):null;if(!svg||(event.relatedTarget&&svg.contains(event.relatedTarget)))return;const cursor=svg.querySelector('.chart-cursor');if(cursor)cursor.style.display='none';});// Older audit pages stay until the page is reloaded; the regular refresh only replaces the newest page.
+const chartTip=(()=>{let node=null;const colors=['var(--accent)','#56c6a6'];return{show(hit,x,y){if(!node){node=document.createElement('div');node.className='chart-tip';node.hidden=true;document.body.appendChild(node);}const parts=String(hit.dataset.tip||'').split('|');node.textContent='';const head=document.createElement('div');head.className='chart-tip-time';head.textContent=parts[0]||'';node.appendChild(head);parts.slice(1).forEach((part,index)=>{const[title,value,color]=part.split('~');const row=document.createElement('div');row.className='chart-tip-row';const swatch=document.createElement('span');swatch.className='chart-tip-swatch';swatch.style.background=color||colors[index%colors.length];const label=document.createElement('span');label.textContent=title||'';const amount=document.createElement('span');amount.textContent=value||'';row.append(swatch,label,amount);node.appendChild(row);});node.hidden=false;const width=node.offsetWidth,height=node.offsetHeight;node.style.left=Math.max(8,Math.min(x+16,innerWidth-width-8))+'px';node.style.top=Math.max(8,Math.min(y-height/2,innerHeight-height-8))+'px';},hide(){if(node)node.hidden=true;}};})();
+document.addEventListener('mousemove',event=>{const svg=event.target instanceof Element?event.target.closest('svg'):null;const hits=svg?svg.querySelectorAll('.chart-hit'):null;if(!hits||!hits.length){chartTip.hide();return;}const box=svg.getBoundingClientRect(),view=svg.viewBox.baseVal,pointer=view.x+(event.clientX-box.left)/box.width*(view.width||620);let hit=null,best=Infinity;for(const candidate of hits){const centre=Number(candidate.getAttribute('x'))+Number(candidate.getAttribute('width'))/2,distance=Math.abs(centre-pointer);if(distance<best){best=distance;hit=candidate;}}const place=(chart,candidate)=>{const cursor=chart.querySelector('.chart-cursor');if(!cursor||!candidate)return;const centre=Number(candidate.getAttribute('x'))+Number(candidate.getAttribute('width'))/2;cursor.setAttribute('x1',centre);cursor.setAttribute('x2',centre);cursor.style.display='';};place(svg,hit);
+  // Графики «Обзора» делят одну шкалу времени: курсор встаёт на тот же момент во всех, подсказка собирает их значения.
+  const grid=svg.closest('.statistics-grid');if(grid&&hit.dataset.at){const at=Number(hit.dataset.at);const rows=[];let head='';for(const chart of grid.querySelectorAll('svg')){let near=null,gap=Infinity;for(const candidate of chart.querySelectorAll('.chart-hit[data-at]')){const d=Math.abs(Number(candidate.dataset.at)-at);if(d<gap){gap=d;near=candidate;}}if(!near)continue;place(chart,near);const parts=String(near.dataset.tip||'').split('|');if(chart===svg)head=parts[0];rows.push(...parts.slice(1));}chartTip.show({dataset:{tip:[head,...rows].join('|')}},event.clientX,event.clientY);return;}
+  chartTip.show(hit,event.clientX,event.clientY);});
+document.addEventListener('mouseout',event=>{const svg=event.target instanceof Element?event.target.closest('svg'):null;if(!svg||(event.relatedTarget&&svg.contains(event.relatedTarget)))return;const charts=svg.closest('.statistics-grid')?svg.closest('.statistics-grid').querySelectorAll('svg'):[svg];for(const chart of charts){const cursor=chart.querySelector('.chart-cursor');if(cursor)cursor.style.display='none';}});// Older audit pages stay until the page is reloaded; the regular refresh only replaces the newest page.
 document.addEventListener('click',event=>{const button=event.target.closest('#audit-more');if(!button)return;run(button,async()=>{const events=auditEvents();const page=await api('/audit?'+new URLSearchParams({before:events[events.length-1].id}));state.auditOlder=(state.auditOlder||[]).concat(page.events);state.auditOlderMore=page.more;render();});});
 // Node name and country: what clients show for the location.
 document.addEventListener('click',event=>{const open=event.target.closest('[data-node-edit]');if(!open)return;const node=state.nodes?.nodes.find(n=>n.id===open.dataset.nodeEdit);if(!node)return;state.nodeEdit=node.id;const f=$('node-edit-form').elements;f.name.value=node.name||'';f.country.value=node.country||'';$('node-edit-domain').textContent=node.domain||'';$('node-edit-error').textContent='';$('node-edit').showModal();f.name.focus();});

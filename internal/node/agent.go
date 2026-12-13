@@ -221,8 +221,9 @@ func (a *Agent) report(ctx context.Context) store.NodeReport {
 			stamp := a.now().UTC().Format(time.RFC3339)
 			for _, c := range clients {
 				counter := counters[c.Username]
-				counter.Download += c.Outbound
-				counter.Upload += c.Inbound
+				// Inbound is what the endpoint sends to the client (see internal/api/statistics.go).
+				counter.Download += c.Inbound
+				counter.Upload += c.Outbound
 				counters[c.Username] = counter
 				if id := ids[c.Username]; id != "" && c.Sessions > 0 {
 					connections += int(c.Sessions)
