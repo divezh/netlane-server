@@ -123,8 +123,10 @@ func TrackStatistics(ctx context.Context, address, database string, db *store.St
 				seen := map[string]bool{}
 				for _, c := range clients {
 					old := counters[c.Username]
-					old.Download += c.Outbound
-					old.Upload += c.Inbound
+					// TrustTunnel counts traffic it sends to the client (SimplexDirection::Incoming,
+					// "peer to client") as inbound, so inbound is what users download.
+					old.Download += c.Inbound
+					old.Upload += c.Outbound
 					counters[c.Username] = old
 					if c.Sessions > 0 && known[c.Username] {
 						seen[c.Username] = true

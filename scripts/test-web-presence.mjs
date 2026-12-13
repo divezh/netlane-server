@@ -158,7 +158,7 @@ try {
     }
     throw Error('Auto refresh did not complete');
   }
-  clients = [{username:'employee',sessions:2,inbound:15360,outbound:30720}];
+  clients = [{username:'employee',sessions:2,inbound:30720,outbound:15360}];
   await tick();
   assert.deepEqual(await page.evaluate(()=>liveTraffic.current),{download:2048,upload:1024});
   assert.match(await page.locator('.live-rates strong').first().textContent(),/2,0 КиБ\/с/);
@@ -201,7 +201,8 @@ try {
   assert.equal(await page.locator('.client-ring strong').textContent(),'0');
   statisticsEmpty=false;statisticsStale=true;await page.evaluate(()=>load());
   assert.equal(await page.locator('.statistics-metrics .stat').nth(2).locator('.value').textContent(),'—');
-  assert.match(await page.locator('.statistics-resources').textContent(),/Последний замер устарел/);
+  assert.equal(await page.locator('.statistics-grid .statistics-resource-value').nth(2).textContent(),'—');
+  assert.match(await page.locator('.statistics-controls').textContent(),/Последний замер устарел/);
   statisticsStale=false;await page.evaluate(()=>load());
   const accent=await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
   assert.equal(accent,'#22d3e6');
@@ -223,7 +224,7 @@ try {
   assert.equal(await nodeCard.locator('.value').textContent(),'1');
   assert.equal(await nodeCard.locator('small').textContent(),'3 транспортных соединения');
   assert.equal(await page.locator('#statistics-location-button .flag-emoji').getAttribute('src'),'/twemoji/1f1f5-1f1f1.svg');
-  assert.equal(await page.locator('.statistics-metrics .stat').nth(2).locator('.value').textContent(),'67%');
+  assert.equal(await page.locator('.statistics-grid .statistics-resource-value').nth(2).textContent(),'67%');
   assert.equal(await page.locator('.client-statistics').count(),0);
   assert.equal(await page.locator('.overview-live-details').count(),0);
   assert.match(await page.locator('.statistics-controls').textContent(),/Warsaw/);
@@ -285,7 +286,7 @@ try {
   // One account's session closing resets only that account: the others keep an honest speed.
   await page.evaluate(()=>{resetLiveTraffic();const t=Date.now();
     sampleLiveTraffic({clients:[{username:'employee',sessions:1,inbound:1000,outbound:1000},{username:'admin',sessions:1,inbound:1000,outbound:1000}],observed_at:new Date(t).toISOString()});
-    sampleLiveTraffic({clients:[{username:'employee',sessions:1,inbound:16000,outbound:31000},{username:'admin',sessions:1,inbound:10,outbound:10}],observed_at:new Date(t+15000).toISOString()});});
+    sampleLiveTraffic({clients:[{username:'employee',sessions:1,inbound:31000,outbound:16000},{username:'admin',sessions:1,inbound:10,outbound:10}],observed_at:new Date(t+15000).toISOString()});});
   assert.deepEqual(await page.evaluate(()=>liveTraffic.current),{download:2000,upload:1000});
   // A sample without a rate keeps the last measured speed in the header, marked with its time.
   await page.evaluate(()=>{sampleLiveTraffic(null);location.hash='overview';render();});

@@ -35,6 +35,11 @@ func migrate(db *sql.DB) error {
  INSERT OR IGNORE INTO groups(id,name,created_at) VALUES('all','Все локации',datetime('now'));
  INSERT OR IGNORE INTO user_groups(user_id,group_id) SELECT id,'all' FROM users WHERE id NOT IN(SELECT user_id FROM user_groups);
  DELETE FROM user_groups WHERE user_id NOT IN(SELECT id FROM users);
+ -- Before 0.8.1 the panel stored the endpoint's outbound counter as download; it is the upload.
+ -- The stored history is swapped once, and the per-location baselines restart from the next sample.
+ UPDATE location_statistics_samples SET data=json_set(data,'$.download',json_extract(data,'$.upload'),'$.upload',json_extract(data,'$.download')) WHERE NOT EXISTS(SELECT 1 FROM meta WHERE key='traffic_direction_fixed');
+ DELETE FROM location_statistics_baseline WHERE NOT EXISTS(SELECT 1 FROM meta WHERE key='traffic_direction_fixed');
+ INSERT OR IGNORE INTO meta(key,value) VALUES('traffic_direction_fixed',1);
  COMMIT;`)
 	if err != nil {
 		return err

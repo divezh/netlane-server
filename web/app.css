@@ -382,3 +382,22 @@ img.qr{display:block;width:184px;height:184px;margin:12px auto 4px;border-radius
 .client-name{white-space:nowrap}.client-platform{margin:0 8px;color:var(--muted);font-size:12px}
 .help{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:6px;border:1px solid var(--edge);border-radius:50%;font-size:10.5px;vertical-align:1px;cursor:help}
 @media(max-width:640px){.overview-fold>summary{padding:12px 14px}.fold-meta{font-size:12px}.share-bar{width:44px}.rate-up{display:block}.client-platform{margin:0 6px 0 0}.client-statistics td:first-child{white-space:normal}.client-name{display:block}.traffic-chart .panel-head{flex-wrap:wrap}.overview-live-details .fold-meta{display:none}.rate-sep{display:none}.live-traffic-table th:nth-child(2),.live-traffic-table td:nth-child(2),.live-traffic-table th:nth-child(4),.live-traffic-table td:nth-child(4),.overview-traffic-table th:nth-child(2),.overview-traffic-table td:nth-child(2),.overview-traffic-table th:nth-child(3),.overview-traffic-table td:nth-child(3){display:none}.usage-limits-inline{display:block;margin-top:6px}.overview-traffic-table,.live-traffic-table{min-width:0}.panel-tools{width:100%;justify-content:space-between}.usage-panel .panel-head{flex-wrap:wrap}.health-meta{flex-wrap:wrap}}
+/* Обзор: четыре карточки с мини-графиками и сетка 2×2 графиков с общим курсором. */
+.statistics-metrics.stat-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px;padding:0;border:0;background:none}
+.statistics-metrics.stat-cards .stat{position:relative;min-width:0;padding:16px 19px;border:1px solid var(--border);border-radius:13px;background:var(--surface)}
+.statistics-metrics.stat-cards .stat:first-child{padding-left:19px}.statistics-metrics.stat-cards .stat .value{font-size:27px;margin:4px 0}
+.statistics-metrics.stat-cards .stat small{display:block;padding-right:4px}
+.stat-spark{position:absolute;right:16px;top:38px;width:31%;height:35px}
+.stat-meter{position:absolute;right:16px;top:52px;width:31%;height:6px;border-radius:6px;background:var(--border);overflow:hidden}.stat-meter i{display:block;height:100%;background:#83a6c5}
+.statistics-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:10px}
+.statistics-grid .panel-head{margin-bottom:8px}.statistics-grid h2{font-size:15px}
+.stat-legend{flex-wrap:wrap;gap:6px 16px}.stat-legend span::before{display:none}.stat-legend b{color:var(--text);font-weight:500}
+.stat-legend .tone-download::before,.stat-legend .tone-upload::before,.stat-legend .tone-cpu::before,.stat-legend .tone-memory::before{display:inline-block;content:"";width:8px;height:8px;border-radius:3px;margin-right:6px;vertical-align:0}
+.stat-legend .tone-download::before{background:var(--accent)}.stat-legend .tone-upload::before{background:#56c6a6}.stat-legend .tone-cpu::before{background:#ae9afa}.stat-legend .tone-memory::before{background:#69b7ff}
+.traffic-chart svg .tone-cpu{color:#ae9afa}.traffic-chart svg .tone-memory{color:#69b7ff}
+.client-statistics .tag{margin-left:8px}.client-platform.unknown{opacity:.7;cursor:help}
+input[type=date]::-webkit-datetime-edit-text{padding:0}input[type=date]::-webkit-datetime-edit-fields-wrapper{padding:0}
+@media(max-width:1150px){.stat-spark,.stat-meter{width:22%}}
+@media(max-width:980px){.statistics-metrics.stat-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.statistics-metrics.stat-cards .stat{border-right:1px solid var(--border)}}
+@media(max-width:750px){.statistics-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.statistics-metrics.stat-cards{gap:9px}.statistics-metrics.stat-cards .stat{padding:12px;border-right:1px solid var(--border)}.statistics-metrics.stat-cards .stat:first-child{padding-left:12px}.statistics-metrics.stat-cards .stat .value{font-size:22px}.stat-spark,.stat-meter{display:none}}
