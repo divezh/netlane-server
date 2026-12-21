@@ -112,6 +112,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	_, a.revision = LastSync(a.StatePath)
 	backoff := firstBackoff
 	short := 0
+	// Failed syncs in a row. One long poll cut on its own (the VPN endpoint's proxy closing an old
+	// connection, about every 10 minutes) is retried at once and is not worth a log line: only a
+	// second failure in a row, or any other error, is logged, and then the recovery too.
+	failures, logged := 0, false
 	// Long polls that end early (a proxy cutting idle requests) switch the agent to polling.
 	noteShort := func(started time.Time) {
 		if a.now().Sub(started) < 20*time.Second {
@@ -140,12 +144,20 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.saveState()
 			wait = revokedRetry
 		case err != nil:
+			failures++
 			if cutShort(err) {
 				noteShort(started)
 			}
-			a.logf("node: синхронизация не удалась: %v", err)
+			if !cutShort(err) || failures > 1 {
+				a.logf("node: синхронизация не удалась: %v", err)
+				logged = true
+			}
 			wait, backoff = backoff, min(backoff*2, maxBackoff)
 		default:
+			if logged {
+				a.logf("node: синхронизация восстановлена после %d неудачных попыток", failures)
+			}
+			failures, logged = 0, false
 			backoff = firstBackoff
 			if reply.BlockBitTorrent != nil && a.Control != nil {
 				if _, err := a.Control.SyncBlockBitTorrent(ctx, *reply.BlockBitTorrent); err != nil {
