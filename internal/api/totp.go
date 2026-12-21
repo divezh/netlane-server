@@ -126,6 +126,10 @@ func (s *Server) checkLoginFactor(w http.ResponseWriter, r *http.Request, code, 
 	}
 	if !factor.consume(code, now, true) {
 		log.Printf("auth: login failed user=%s ip=%s", logName(s.cfg.Admin), ip)
+		// Whoever got here knows the password: the journal says so apart from ordinary failed logins.
+		if err := s.db.Audit(r.Context(), "-", "auth.second_factor_failed", ip); err != nil {
+			log.Printf("auth: audit of a failed second factor: %v", err)
+		}
 		problem(w, 401, "invalid_second_factor")
 		return false
 	}

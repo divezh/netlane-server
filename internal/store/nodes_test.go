@@ -133,3 +133,35 @@ func readAll(path string) (string, error) {
 	}
 	return out.String(), nil
 }
+
+// A database of 0.8.3 has nodes without agent_version: the column is added and the node kept.
+func TestAgentVersionAddedToExistingNodes(t *testing.T) {
+	s, path := openTest(t)
+	ctx := context.Background()
+	code, _, err := s.CreateInvite(ctx, "a", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _, err := s.JoinNode(ctx, code, NodeJoin{Domain: "de.example.com", EndpointVersion: "1.3.0"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec("ALTER TABLE nodes DROP COLUMN agent_version"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = Open(path, bytes.Repeat([]byte{1}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	nodes, err := s.ListNodes(ctx)
+	if err != nil || len(nodes) != 1 || nodes[0].AgentVersion != "" || nodes[0].EndpointVersion != "1.3.0" {
+		t.Fatalf("after the upgrade: %+v %v", nodes, err)
+	}
+	if err = s.RecordNodeReport(ctx, node.ID, NodeReport{EndpointVersion: "1.3.1", AgentVersion: "0.8.4"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if nodes, err = s.ListNodes(ctx); err != nil || nodes[0].AgentVersion != "0.8.4" || nodes[0].EndpointVersion != "1.3.1" {
+		t.Fatalf("after a report: %+v %v", nodes, err)
+	}
+}

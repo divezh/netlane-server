@@ -38,13 +38,17 @@ type Agent struct {
 	Now       func() time.Time
 	Log       func(string)
 	// Version is the engine version to report; empty keeps the one sent at join.
-	Version    string
-	Resources  func() store.Resources
-	statistics *store.StatisticsObservation
+	Version string
+	// AgentVersion is this program's release: the panel shows which nodes are behind.
+	AgentVersion string
+	Resources    func() store.Resources
+	statistics   *store.StatisticsObservation
 
 	revision int64
 	acked    []int64
 	polling  bool
+	syncedAt time.Time // the last answer from main; a refusal does not count
+	problem  string    // why the node is not simply in sync, for doctor; empty when it is
 }
 
 type syncReply struct {
@@ -82,25 +86,40 @@ func (a *Agent) logf(format string, args ...any) {
 	}
 }
 
-// LastSync is the time of the last successful sync stored in the state file, or zero.
-func LastSync(path string) (time.Time, int64) {
-	var st struct {
-		Revision int64  `json:"revision"`
-		SyncedAt string `json:"synced_at"`
-	}
+type savedState struct {
+	Revision int64  `json:"revision"`
+	SyncedAt string `json:"synced_at"`
+	Problem  string `json:"problem,omitempty"`
+}
+
+func readState(path string) savedState {
+	var st savedState
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &st) != nil {
-		return time.Time{}, 0
+		return savedState{}
 	}
+	return st
+}
+
+// LastSync is the time of main's last answer stored in the state file, or zero.
+func LastSync(path string) (time.Time, int64) {
+	st := readState(path)
 	t, _ := time.Parse(time.RFC3339, st.SyncedAt)
 	return t, st.Revision
 }
+
+// LastProblem is what the agent last failed at (refused by main, users not applied), or empty.
+func LastProblem(path string) string { return readState(path).Problem }
 
 func (a *Agent) saveState() {
 	if a.StatePath == "" {
 		return
 	}
-	data, _ := json.Marshal(map[string]any{"revision": a.revision, "synced_at": a.now().UTC().Format(time.RFC3339)})
+	st := savedState{Revision: a.revision, Problem: a.problem}
+	if !a.syncedAt.IsZero() {
+		st.SyncedAt = a.syncedAt.UTC().Format(time.RFC3339)
+	}
+	data, _ := json.Marshal(st)
 	tmp := a.StatePath + ".tmp"
 	if os.WriteFile(tmp, data, 0600) == nil {
 		os.Rename(tmp, a.StatePath)
@@ -109,8 +128,11 @@ func (a *Agent) saveState() {
 
 // Run syncs until ctx ends: long polls main, applies changes, backs off on errors.
 func (a *Agent) Run(ctx context.Context) error {
-	_, a.revision = LastSync(a.StatePath)
+	a.syncedAt, a.revision = LastSync(a.StatePath)
 	backoff := firstBackoff
+	// Users the endpoint refuses are tried again with a pause of their own: every sync in between
+	// succeeds, so the pause of failed syncs would never grow.
+	applyBackoff := firstBackoff
 	short := 0
 	// Failed syncs in a row. One long poll cut on its own (the VPN endpoint's proxy closing an old
 	// connection, about every 10 minutes) is retried at once and is not worth a log line: only a
@@ -141,6 +163,7 @@ func (a *Agent) Run(ctx context.Context) error {
 				a.logf("node: не удалось убрать пользователей: %v", err)
 			}
 			a.revision = 0
+			a.problem = "нода удалена на главном сервере или её токен отозван"
 			a.saveState()
 			wait = revokedRetry
 		case err != nil:
@@ -159,9 +182,11 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 			failures, logged = 0, false
 			backoff = firstBackoff
+			a.syncedAt, a.problem = a.now(), ""
 			if reply.BlockBitTorrent != nil && a.Control != nil {
 				if _, err := a.Control.SyncBlockBitTorrent(ctx, *reply.BlockBitTorrent); err != nil {
 					a.logf("node: не удалось применить блокировку торрентов: %v", err)
+					a.problem = "не применена блокировка торрентов: " + err.Error()
 				}
 			}
 			if reply.Unchanged {
@@ -173,10 +198,16 @@ func (a *Agent) Run(ctx context.Context) error {
 				a.acked = append(a.acked, acked...)
 				if err != nil {
 					a.logf("node: не удалось применить пользователей: %v", err)
-					wait, backoff = backoff, min(backoff*2, maxBackoff)
+					a.problem = "применены не все пользователи: " + err.Error()
 				} else {
 					a.revision = reply.Revision
 				}
+			}
+			// Main answers at once while the node differs from it, so a lasting problem needs a pause.
+			if a.problem != "" {
+				wait, applyBackoff = applyBackoff, min(applyBackoff*2, maxBackoff)
+			} else {
+				applyBackoff = firstBackoff
 			}
 			a.saveState()
 			if a.polling && wait == 0 {
@@ -195,7 +226,7 @@ func (a *Agent) Run(ctx context.Context) error {
 }
 
 func (a *Agent) report(ctx context.Context) store.NodeReport {
-	r := store.NodeReport{Revision: a.revision, Acked: a.acked, EndpointVersion: a.Version}
+	r := store.NodeReport{Revision: a.revision, Acked: a.acked, EndpointVersion: a.Version, AgentVersion: a.AgentVersion}
 	var counters map[string]store.Counter
 	seen := map[string]int{}
 	connections := 0

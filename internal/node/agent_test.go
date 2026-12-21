@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -397,5 +398,59 @@ func TestAgentLogsOnlyRepeatedCuts(t *testing.T) {
 	}
 	if failed != 1 || recovered != 1 {
 		t.Fatalf("want one failure line (the second cut in a row) and one recovery, got %q", lines)
+	}
+}
+
+// A user the endpoint keeps refusing must not make the node ask main every two seconds forever,
+// and doctor must see the problem.
+func TestAgentBacksOffWhenApplyKeepsFailing(t *testing.T) {
+	oldBackoff := firstBackoff
+	firstBackoff = 20 * time.Millisecond
+	defer func() { firstBackoff = oldBackoff }()
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		w.Write([]byte(`{"revision":5,"users":[{"id":"a","username":"bad","password":"p","enabled":true,"revision":1}]}`))
+	}))
+	defer srv.Close()
+	control := newMem()
+	control.broken = "bad"
+	path := filepath.Join(t.TempDir(), "state")
+	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	defer cancel()
+	(&Agent{MainURL: srv.URL, Token: "t", Control: control, HTTP: srv.Client(), StatePath: path, Log: func(string) {}}).Run(ctx)
+	// 20+40+80+160+320 ms: at most six requests fit; a fixed 20 ms pause made about thirty.
+	if calls < 3 || calls > 7 {
+		t.Fatalf("requests in 700 ms: %d", calls)
+	}
+	if _, revision := LastSync(path); revision != 0 || !strings.Contains(LastProblem(path), "bad") {
+		t.Fatalf("state: revision %d, problem %q", revision, LastProblem(path))
+	}
+}
+
+// Main's refusal is not a sync: the time stays the old one, and the problem is recorded.
+func TestAgentRevokedKeepsLastSyncTime(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) }))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "state")
+	if err := os.WriteFile(path, []byte(`{"revision":3,"synced_at":"2026-01-02T03:04:05Z"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	(&Agent{MainURL: srv.URL, Token: "t", Control: newMem(), HTTP: srv.Client(), StatePath: path, Log: func(string) {}}).Run(ctx)
+	synced, revision := LastSync(path)
+	if synced.Format(time.RFC3339) != "2026-01-02T03:04:05Z" || revision != 0 || LastProblem(path) == "" {
+		t.Fatalf("synced %v, revision %d, problem %q", synced, revision, LastProblem(path))
+	}
+}
+
+func TestAgentReportsVersions(t *testing.T) {
+	r := (&Agent{Control: newMem(), Version: "1.3.1", AgentVersion: "0.8.4"}).report(context.Background())
+	if r.EndpointVersion != "1.3.1" || r.AgentVersion != "0.8.4" {
+		t.Fatalf("report versions: %q %q", r.EndpointVersion, r.AgentVersion)
 	}
 }

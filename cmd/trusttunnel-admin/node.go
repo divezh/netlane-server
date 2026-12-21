@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -153,7 +154,7 @@ func runNode(cfg config.Config) error {
 		}
 	}()
 	defer site.Close()
-	agent := &node.Agent{MainURL: cfg.MainURL, Token: strings.TrimSpace(string(data)), StatePath: cfg.NodeStateFile, Control: control, Clients: metrics.Clients}
+	agent := &node.Agent{MainURL: cfg.MainURL, Token: strings.TrimSpace(string(data)), StatePath: cfg.NodeStateFile, Control: control, Clients: metrics.Clients, Version: engineVersion(), AgentVersion: version}
 	host := &hoststats.Sampler{}
 	agent.Resources = func() store.Resources { return host.Read(filepath.Dir(cfg.NodeStateFile)) }
 	go func() { done <- agent.Run(ctx) }()
@@ -176,5 +177,29 @@ func doctorNode(cfg config.Config) error {
 		return errors.New("нода ещё ни разу не синхронизировалась с главным сервером")
 	}
 	fmt.Printf("Последняя синхронизация: %s, ревизия %d.\n", synced.Local().Format("2006-01-02 15:04:05"), revision)
+	// Only printed: the updater asks doctor whether the new version runs, and must not roll back for this.
+	if trouble := node.LastProblem(cfg.NodeStateFile); trouble != "" {
+		fmt.Printf("Внимание: %s.\n", trouble)
+	}
 	return nil
+}
+
+// engineBinary is where the installer puts the VPN engine; tests set their own.
+var engineBinary = "/opt/trusttunnel/bin/trusttunnel_endpoint"
+
+// engineVersion asks the installed engine for its version, or empty: main then keeps the one from join.
+// An update replaces the engine and restarts the agent, so once per start is enough.
+func engineVersion() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, engineBinary, "--version").Output()
+	if err != nil {
+		return ""
+	}
+	line, _, _ := strings.Cut(string(out), "\n")
+	fields := strings.Fields(line)
+	if len(fields) == 0 || len(fields[len(fields)-1]) > 64 {
+		return ""
+	}
+	return fields[len(fields)-1]
 }

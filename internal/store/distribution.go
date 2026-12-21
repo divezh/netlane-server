@@ -62,6 +62,7 @@ type NodeReport struct {
 	Presence        []PresenceRow          `json:"presence"`
 	Acked           []int64                `json:"acked_commands"`
 	EndpointVersion string                 `json:"endpoint_version"`
+	AgentVersion    string                 `json:"agent_version,omitempty"`
 	// BlockBitTorrent is what the node's endpoint does now; nil when it cannot block.
 	BlockBitTorrent *bool `json:"block_bittorrent,omitempty"`
 }
@@ -208,7 +209,7 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 	}
 	defer tx.Rollback()
 	stamp := now.UTC().Format(time.RFC3339)
-	result, err := tx.ExecContext(ctx, "UPDATE nodes SET last_seen_at=?,applied_revision=?,endpoint_version=CASE WHEN ?='' THEN endpoint_version ELSE ? END WHERE id=?", stamp, r.Revision, r.EndpointVersion, r.EndpointVersion, nodeID)
+	result, err := tx.ExecContext(ctx, "UPDATE nodes SET last_seen_at=?,applied_revision=?,endpoint_version=CASE WHEN ?='' THEN endpoint_version ELSE ? END,agent_version=? WHERE id=?", stamp, r.Revision, r.EndpointVersion, r.EndpointVersion, r.AgentVersion, nodeID)
 	if err != nil {
 		return err
 	}
