@@ -354,3 +354,48 @@ func TestAgentFallsBackToPolling(t *testing.T) {
 	defer func() { cancel(); <-done }()
 	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return polled })
 }
+
+// One cut long poll is retried quietly; two in a row are logged, and so is the recovery.
+func TestAgentLogsOnlyRepeatedCuts(t *testing.T) {
+	oldBackoff, oldPoll := firstBackoff, pollInterval
+	firstBackoff, pollInterval = 10*time.Millisecond, 10*time.Millisecond
+	defer func() { firstBackoff, pollInterval = oldBackoff, oldPoll }()
+	var mu sync.Mutex
+	calls := 0
+	var lines []string
+	// 1: cut, 2: ok, 3: cut, 4: cut, 5: ok, then ok.
+	cut := map[int]bool{1: true, 3: true, 4: true}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if cut[n] {
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			conn.Close()
+			return
+		}
+		w.Write([]byte(`{"revision":0,"unchanged":true}`))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &Agent{MainURL: srv.URL, Token: "t", Control: newMem(), HTTP: srv.Client(), Log: func(s string) { mu.Lock(); lines = append(lines, s); mu.Unlock() }}
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return calls > 6 })
+	mu.Lock()
+	defer mu.Unlock()
+	failed, recovered := 0, 0
+	for _, line := range lines {
+		if strings.Contains(line, "синхронизация не удалась") {
+			failed++
+		}
+		if strings.Contains(line, "синхронизация восстановлена после 2") {
+			recovered++
+		}
+	}
+	if failed != 1 || recovered != 1 {
+		t.Fatalf("want one failure line (the second cut in a row) and one recovery, got %q", lines)
+	}
+}
