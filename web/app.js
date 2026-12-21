@@ -91,7 +91,9 @@ function showLogin(){resetLiveTraffic();sharedSettings=null;sharedDirty=false;do
 function showWorkspace(session){state.csrf=session.csrf_token;$('admin-name').textContent=session.username;loginScreen.remove();$('workspace').hidden=false;}
 function notify(text){$('notice').textContent=text;$('notice').hidden=!text;}
 function policyStatus(user){const live=state.control?.users.find(x=>x.id===user.id);if(!state.control)return ['Нет подтверждения','warn'];if(!live||live.revision!==user.desired_revision||user.desired_revision!==user.applied_revision||live.enabled!==user.policy.enabled||live.download_mbps!==user.policy.download_mbps||live.upload_mbps!==user.policy.upload_mbps||((live.enabled||state.status?.capabilities.durable_quotas)&&(live.quota_bytes||0)!==user.policy.quota_bytes)||((live.enabled||state.status?.capabilities.expiry)&&(live.expires_at||'')!==(user.policy.expires_at||'')))return ['Не применено','warn'];if(live.enabled&&live.quota_exhausted)return ['Квота исчерпана','warn'];if(live.enabled&&live.expired)return ['Срок истёк','warn'];return live.enabled?['Доступ разрешён','ok']:['Отключён','muted'];}
-function metricsFor(user){if(!state.metrics)return null;const rows=state.metrics.clients.filter(x=>x.username===user.username);if(!rows.length)return null;return rows.reduce((sum,x)=>({sessions:sum.sessions+x.sessions,inbound:sum.inbound+x.inbound,outbound:sum.outbound+x.outbound,country:sum.country||x.country||""}),{sessions:0,inbound:0,outbound:0,country:""});}
+function metricsFor(user){if(!state.metrics)return null;const rows=state.metrics.clients.filter(x=>x.username===user.username);if(!rows.length)return null;return rows.reduce((sum,x)=>({sessions:sum.sessions+x.sessions,inbound:sum.inbound+x.inbound,outbound:sum.outbound+x.outbound,country:sum.country||x.country||"",transport:sum.transport||x.transport||""}),{sessions:0,inbound:0,outbound:0,country:"",transport:""});}
+// «HTTP/2», «HTTP/3» or both; the number of connections when the server does not tell (a node before 0.9.0).
+function transportText(sessions,transport){const count=`${number(sessions)} ${connectionsWord(sessions)}`;return transport?`<span title="${count}">${escapeHTML(transport)}</span>`:count;}
 function connectionsWord(n){const t=n%100,o=n%10;return t>10&&t<20?'транспортных соединений':o===1?'транспортное соединение':o>=2&&o<=4?'транспортных соединения':'транспортных соединений';}
 function tokensWord(n){const t=n%100,o=n%10;return t>10&&t<20?'токенов':o===1?'токен':o>=2&&o<=4?'токена':'токенов';}
 function ago(iso){const s=Math.max(0,(Date.now()-new Date(iso).getTime())/1000);if(s<90)return 'только что';const m=Math.round(s/60);if(m<60)return `${m} мин назад`;const h=Math.round(m/60);if(h<24)return `${h} ч назад`;const d=Math.round(h/24);return d<31?`${d} дн назад`:new Date(iso).toLocaleDateString('ru-RU');}
@@ -100,7 +102,7 @@ function liveIP(user){return liveClient(user)?.ip||'';}
 function nodeConnection(user,id){return user.node_connections?.find(connection=>connection.node_id===id);}
 function onlineUserRoute(){return /^#users\/online(?:\/([\w-]+))?$/.exec(location.hash);}
 function isOnline(user){return !!(user.active_nodes?.length || metricsFor(user)?.sessions>0);}
-function presenceCell(u,m){const seen=u.last_seen_at?`<small title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">`:'<small>';if(m&&m.sessions>0){const ip=liveIP(u)||u.last_ip;return `<span class="ok">В сети</span><small>${ip?escapeHTML(ip)+' · ':''}${number(m.sessions)} ${connectionsWord(m.sessions)}</small>`;}if(!state.metrics)return u.last_seen_at?`<span class="muted">Нет данных</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`:'<span class="muted">Нет данных</span>';if(!u.last_seen_at)return '<span class="muted">Не в сети</span><small>Ещё не подключался</small>';return `<span class="muted">Не в сети</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`;}
+function presenceCell(u,m){const seen=u.last_seen_at?`<small title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">`:'<small>';if(m&&m.sessions>0){const ip=liveIP(u)||u.last_ip;return `<span class="ok">В сети</span><small>${ip?escapeHTML(ip)+' · ':''}${transportText(m.sessions,m.transport)}</small>`;}if(!state.metrics)return u.last_seen_at?`<span class="muted">Нет данных</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`:'<span class="muted">Нет данных</span>';if(!u.last_seen_at)return '<span class="muted">Не в сети</span><small>Ещё не подключался</small>';return `<span class="muted">Не в сети</span>${seen}Был(а) ${ago(u.last_seen_at)}${u.last_ip?' · '+escapeHTML(u.last_ip):''}</small>`;}
 function userStatus(u){const t=trafficFor(u);if(t&&t.limit&&t.used>=t.limit)return{k:'exhausted',label:'Квота исчерпана',cls:'st-exhausted'};if(u.policy.expires_at&&new Date(u.policy.expires_at).getTime()<=Date.now())return{k:'expired',label:'Срок истёк',cls:'st-expired'};if(!u.policy.enabled)return{k:'disabled',label:'Отключён',cls:'st-off'};if(isOnline(u))return{k:'online',label:'В сети',cls:'st-online'};if(u.last_seen_at)return{k:'offline',label:'Не в сети',cls:'st-off'};return{k:'never',label:'Ни разу не подключался',cls:'st-never'};}function lastSeenCell(u,m){if(u.active_nodes?.length || m?.sessions>0)return '<span class="ok">сейчас</span>';if(!u.last_seen_at)return '<span class="muted">—</span>';return `<span title="${escapeHTML(new Date(u.last_seen_at).toLocaleString('ru-RU'))}">${escapeHTML(ago(u.last_seen_at))}</span>`;}
 function flagImage(country){if(!/^[A-Za-z]{2}$/.test(country||''))return '';const points=[...country.toUpperCase()].map(c=>(0x1F1E6+c.charCodeAt(0)-65).toString(16)).join('-');return `<img class="flag flag-emoji" src="/twemoji/${points}.svg" alt="" width="20" height="20" loading="lazy">`;}
 function usageCell(u){
@@ -117,8 +119,8 @@ function connectionAddress(ip,country){
   return ip?`<span class="connection">${flagImage(country)}<span class="ip">${escapeHTML(ip)}</span></span>`:'';
 }
 function connectionDetails(connection){
-  const {ip,country,name,sessions}=connection;
-  return `${connectionAddress(ip,country)}<small>${escapeHTML(name)}${sessions>0?` · ${number(sessions)} ${connectionsWord(sessions)}`:''}</small>`;
+  const {ip,country,name,sessions,transport}=connection;
+  return `${connectionAddress(ip,country)}<small>${escapeHTML(name)}${sessions>0?` · ${transportText(sessions,transport)}`:''}</small>`;
 }
 function connectionCell(u,m){
   const nodeID=onlineUserRoute()?.[1];
@@ -130,7 +132,7 @@ function connectionCell(u,m){
   if(m?.sessions>0){
     const name=state.info?.server_name || state.status?.domain || 'Главный сервер';
     const client=liveClient(u);
-    connections.push(connectionDetails({name,sessions:m.sessions,ip:client?.ip,country:client?.country}));
+    connections.push(connectionDetails({name,sessions:m.sessions,transport:m.transport,ip:client?.ip,country:client?.country}));
   }
   connections.push(...(u.node_connections||[]).map(connectionDetails));
   if(connections.length)return connections.join('');

@@ -278,6 +278,9 @@ func (a *Agent) report(ctx context.Context) store.NodeReport {
 					}
 					p := &r.Presence[index]
 					p.Sessions += c.Sessions
+					if p.Transport == "" {
+						p.Transport = c.Transport
+					}
 					if p.LastIP == "" && c.IP != nil {
 						p.LastIP = *c.IP
 					}

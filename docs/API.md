@@ -38,7 +38,7 @@
 | PUT | `/api/v1/nodes/{id}` | JSON `name`, `country` (две буквы); меняет название и флаг локации в подписках, id локации сохраняется; 400 `invalid_node_identity` |
 | DELETE | `/api/v1/nodes/{id}` | Отзывает токен ноды; 204 |
 | GET | `/api/v1/statistics?period=24h&day=YYYY-MM-DD` | История и ресурсы главного сервера, расход за 24ч и уникальные токены подписки за UTC-день; [подробности](STATISTICS.md) |
-| GET | `/api/v1/endpoint/clients` | Чтение локального `/clients` TrustTunnel; ошибка 503 при недоступности |
+| GET | `/api/v1/endpoint/clients` | Чтение локального `/clients` TrustTunnel; `transport` — `HTTP/2`, `HTTP/3` или оба через ` + `, из локального `/metrics` (нет, если неизвестно); ошибка 503 при недоступности |
 | GET | `/api/v1/client-settings` | Общие для всех подписок наборы правил, DNS и `bypass_networks` — IPv4-сети от /8, которые клиенты не берут в туннель (до 64), и `server_routes` — до 10 маршрутов `{server, destinations, applications, macos_applications}` (`applications` — имена `.exe` для Windows, `macos_applications` — имена процессов macOS, как в Мониторинге системы): сайты, IP и программы через сервер `main` или ноду, какой бы сервер ни выбрал пользователь. В подписку попадают только маршруты на серверы группы пользователя. Одна запись на главном сервере |
 | PUT | `/api/v1/client-settings` | JSON `revision` и настройки; 400 `invalid_client_settings`, 409 `client_settings_conflict` при устаревшей ревизии |
 

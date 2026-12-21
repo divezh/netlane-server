@@ -52,7 +52,7 @@ class Echo(socketserver.BaseRequestHandler):
 with tempfile.TemporaryDirectory(prefix="tt-managed-") as temporary:
     root = Path(temporary)
     socket_path, state_path = root / "control.sock", root / "managed.json"
-    vpn_port, api_port = free_port(), free_port()
+    vpn_port, api_port, metrics_port = free_port(), free_port(), free_port()
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                     "-keyout", str(root / "key.pem"), "-out", str(root / "cert.pem"),
                     "-days", "1", "-subj", "/CN=localhost"], check=True,
@@ -60,7 +60,8 @@ with tempfile.TemporaryDirectory(prefix="tt-managed-") as temporary:
     (root / "credentials.toml").write_text('[[client]]\nusername="bootstrap"\npassword="bootstrap-test-password"\n')
     (root / "vpn.toml").write_text(
         f'listen_address="127.0.0.1:{vpn_port}"\ncredentials_file={json.dumps(str(root / "credentials.toml"))}\n'
-        'allow_private_network_connections=true\n[listen_protocols.http1]\n[listen_protocols.http2]\n[listen_protocols.quic]\n')
+        'allow_private_network_connections=true\n[listen_protocols.http1]\n[listen_protocols.http2]\n[listen_protocols.quic]\n'
+        f'[metrics]\naddress="127.0.0.1:{metrics_port}"\nper_client_metrics=true\n')
     (root / "hosts.toml").write_text(
         '[[main_hosts]]\nhostname="localhost"\n'
         f'cert_chain_path={json.dumps(str(root / "cert.pem"))}\nprivate_key_path={json.dumps(str(root / "key.pem"))}\n')
@@ -119,7 +120,7 @@ with tempfile.TemporaryDirectory(prefix="tt-managed-") as temporary:
                 os.kill(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
         cfg = json.loads(config.read_text())
-        cfg.update(listen=f"127.0.0.1:{api_port}", control_socket=str(socket_path))
+        cfg.update(listen=f"127.0.0.1:{api_port}", control_socket=str(socket_path), metrics_address=f"127.0.0.1:{metrics_port}")
         config.write_text(json.dumps(cfg))
         panel_process = subprocess.Popen([panel, "serve", "--config", str(config)], stdout=subprocess.DEVNULL)
         base = f"http://127.0.0.1:{api_port}"
@@ -211,6 +212,9 @@ with tempfile.TemporaryDirectory(prefix="tt-managed-") as temporary:
         alice, bob = connect("alice"), connect("bob")
         echo_ok(alice)
         echo_ok(bob)
+        # The panel shows how a user is connected; the endpoint tells it in its Prometheus text.
+        connected = {c["username"]: c for c in api("GET", "/api/v1/endpoint/clients")["clients"]}
+        assert connected["bob"]["sessions"] == 1 and connected["bob"]["transport"] == "HTTP/1", connected["bob"]
         # SIGHUP now also reloads upstream subscriptions. Invalid disk input must
         # retain active tunnels; valid input must not overwrite managed credentials.
         vpn_settings = (root / "vpn.toml").read_text()

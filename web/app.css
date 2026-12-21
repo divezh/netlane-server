@@ -58,7 +58,7 @@ dialog{width:min(540px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overfl
 #profile-form label{margin-top:0}
 #profile-form .transport-help{margin-top:8px}
 #subscription-url{font-family:monospace;font-size:12px}
-#node-command{width:100%;font-family:monospace;font-size:12.5px;resize:vertical;overflow-wrap:anywhere}
+#node-command,#node-rejoin{display:block;box-sizing:border-box;width:100%;font-family:monospace;font-size:12.5px;resize:vertical;overflow-wrap:anywhere}
 .node-table td:first-child{white-space:nowrap}
 #node-details{box-sizing:border-box;inset:0 0 0 auto;margin:0;width:min(100%,600px);max-width:none;height:100dvh;max-height:none;border-radius:8px 0 0 8px}
 #node-details .dialog-head p{margin:4px 0 0;overflow-wrap:anywhere}
