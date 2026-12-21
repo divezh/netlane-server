@@ -62,3 +62,39 @@ func (s *Store) UserBySubscription(ctx context.Context, token string) (User, err
 	}
 	return u, json.Unmarshal([]byte(policy), &u.Policy)
 }
+
+// RotateAccess gives the user a new VPN password and a new subscription link in one step: the link
+// carries the password, so replacing only the link leaves whoever fetched it with working access.
+// The password reaches the endpoint and the nodes with the next apply of the returned revision.
+func (s *Store) RotateAccess(ctx context.Context, actor, userID string, expected int64) (string, error) {
+	password, token := security.Token(24), security.Token(32)
+	sealedPassword, err := security.Seal(s.key, userID, password)
+	if err != nil {
+		return "", err
+	}
+	sealedToken, err := security.Seal(s.key, "sub:"+userID, token)
+	if err != nil {
+		return "", err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "UPDATE users SET credential=?,desired_revision=desired_revision+1 WHERE id=? AND desired_revision=?", sealedPassword, userID, expected)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return "", sql.ErrNoRows
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO subscriptions(user_id,token_hash,token_sealed,created_at) VALUES(?,?,?,?)
+ ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,token_sealed=excluded.token_sealed,created_at=excluded.created_at`, userID, secretHash(token), sealedToken, stamp); err != nil {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO audit(happened_at,actor,action,target) VALUES(?,?,?,?)", stamp, actor, "user.access_rotated", userID); err != nil {
+		return "", err
+	}
+	return token, tx.Commit()
+}

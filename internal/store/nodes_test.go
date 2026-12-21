@@ -165,3 +165,59 @@ func TestAgentVersionAddedToExistingNodes(t *testing.T) {
 		t.Fatalf("after a report: %+v %v", nodes, err)
 	}
 }
+
+// A node that joins again with its domain is the same node: groups, passwords and history stay.
+func TestRejoinKeepsTheNode(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	join := func(j NodeJoin) (Node, string) {
+		t.Helper()
+		code, _, err := s.CreateInvite(ctx, "a", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, token, err := s.JoinNode(ctx, code, j, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, token
+	}
+	first, oldToken := join(NodeJoin{Domain: "msk2.example.com", Country: "RU", EndpointVersion: "1.3.0"})
+	other, _ := join(NodeJoin{Domain: "de.example.com"})
+	if _, err := s.UpdateNode(ctx, "a", first.ID, "Москва", "RU"); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.Create(ctx, "a", "bob", "password-password", Policy{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.MarkApplied(ctx, "a", u.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.CreateGroup(ctx, "Москва", []string{first.ID}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetUserGroup(ctx, u.ID, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.DistributedForNode(ctx, first.ID)
+
+	again, token := join(NodeJoin{Domain: "msk2.example.com", Name: "другое имя", EndpointVersion: "1.3.1"})
+	if again.ID != first.ID || again.ID == other.ID || again.Name != "Москва" || again.EndpointVersion != "1.3.1" {
+		t.Fatalf("rejoined as %+v", again)
+	}
+	after, _ := s.DistributedForNode(ctx, again.ID)
+	if len(before) != 1 || len(after) != 1 || before[0].Password != after[0].Password {
+		t.Fatal("the group or the node password changed")
+	}
+	if _, err = s.NodeByToken(ctx, oldToken); err == nil {
+		t.Fatal("the former token still works")
+	}
+	if n, err := s.NodeByToken(ctx, token); err != nil || n.ID != first.ID {
+		t.Fatal(n, err)
+	}
+	if nodes, _ := s.ListNodes(ctx); len(nodes) != 2 {
+		t.Fatalf("%d nodes", len(nodes))
+	}
+}

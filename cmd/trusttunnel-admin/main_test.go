@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -147,5 +150,67 @@ func TestJoinRejectsTokenForDifferentMain(t *testing.T) {
 	}
 	if _, err = os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("unexpected final config")
+	}
+}
+
+func TestRejoinReplacesTokenAndForgetsTheOldRevision(t *testing.T) {
+	const prefix = "/abcdefghijklmnopqrstuvwxyz"
+	accept := true
+	var asked string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Path
+		if !accept {
+			w.WriteHeader(404)
+			return
+		}
+		w.Write([]byte(`{"node_id":"n","node_token":"` + strings.Repeat("n", 43) + `"}`))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	cfg, err := config.NewNode("de.example.com", "https://old.example.com"+prefix, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = config.SaveNew(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = config.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Repeat("o", 43) + "\n"
+	os.WriteFile(cfg.NodeTokenFile, []byte(old), 0600)
+	os.WriteFile(cfg.NodeStateFile, []byte(`{"revision":130}`), 0600)
+	link := srv.URL + prefix + "/node/join#code"
+
+	// A refused code changes nothing: the agent goes on with what it had.
+	accept = false
+	if err = rejoinNode(cfg, link, srv.Client()); err == nil {
+		t.Fatal("refused code accepted")
+	}
+	if data, _ := os.ReadFile(cfg.NodeTokenFile); string(data) != old {
+		t.Fatal("token lost after a refusal")
+	}
+	accept = true
+	if err = rejoinNode(cfg, link, srv.Client()); err != nil {
+		t.Fatal(err)
+	}
+	if asked != prefix+"/node/join" {
+		t.Fatal(asked)
+	}
+	if data, _ := os.ReadFile(cfg.NodeTokenFile); string(data) != strings.Repeat("n", 43)+"\n" {
+		t.Fatalf("token %q", data)
+	}
+	if info, _ := os.Stat(cfg.NodeTokenFile); runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatal(info.Mode())
+	}
+	if _, err = os.Stat(cfg.NodeStateFile); !os.IsNotExist(err) {
+		t.Fatal("the former revision stays")
+	}
+	if again, err := config.Load(path); err != nil || again.MainURL != srv.URL+prefix || again.Domain != "de.example.com" {
+		t.Fatal(again.MainURL, err)
+	}
+	if err = run([]string{"rejoin", "--config", savedMain(t), "--url", link}); err == nil || !strings.Contains(err.Error(), "не нода") {
+		t.Fatal(err)
 	}
 }

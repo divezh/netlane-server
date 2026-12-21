@@ -483,35 +483,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			problem(w, 500, "audit_error")
 			return
 		}
-		expiresAt := u.Policy.ExpiresAt
-		quotaBytes := u.Policy.QuotaBytes
-		if !state.Capabilities["durable_quotas"] {
-			quotaBytes = 0
-		}
-		if !state.Capabilities["expiry"] {
-			expiresAt = ""
-		}
-		applied, err := s.control.Upsert(r.Context(), state.Generation, endpoint.ManagedUser{ID: u.ID, Username: u.Username, Password: password, Enabled: u.Policy.Enabled, DownloadMbps: u.Policy.DownloadMbps, UploadMbps: u.Policy.UploadMbps, ExpiresAt: expiresAt, QuotaBytes: quotaBytes, Revision: u.DesiredRevision})
+		generation, err := s.push(r.Context(), state, u, password)
 		if err != nil {
-			controlProblem(w, err)
-			return
-		}
-		confirmed := false
-		for _, live := range applied.Users {
-			if live.ID == u.ID && live.Username == u.Username && live.Revision == u.DesiredRevision && live.Enabled == u.Policy.Enabled && live.DownloadMbps == u.Policy.DownloadMbps && live.UploadMbps == u.Policy.UploadMbps && live.ExpiresAt == expiresAt && live.QuotaBytes == quotaBytes {
-				confirmed = true
-			}
-		}
-		if !confirmed {
-			problem(w, 502, "endpoint_acknowledgement_mismatch")
-			return
-		}
-		if err = s.db.MarkApplied(r.Context(), s.cfg.Admin, u.ID, u.DesiredRevision); err != nil {
-			problem(w, 500, "applied_but_reconciliation_required")
+			pushProblem(w, err)
 			return
 		}
 		s.hub.Notify()
-		respond(w, 200, map[string]any{"vpn_applied": true, "applied_revision": u.DesiredRevision, "generation": applied.Generation})
+		respond(w, 200, map[string]any{"vpn_applied": true, "applied_revision": u.DesiredRevision, "generation": generation})
 	case r.Method == "POST" && r.URL.Path == "/api/v1/auth/logout":
 		c, _ := r.Cookie("tt_session")
 		s.mu.Lock()
@@ -621,6 +599,52 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "not_found")
 	}
 }
+
+var (
+	errAcknowledgement = errors.New("the endpoint did not confirm the user")
+	errNotRecorded     = errors.New("applied, but the panel did not record it")
+)
+
+// push applies the user's saved password and policy to the endpoint, checks that the endpoint confirms
+// them, and makes them what nodes and subscriptions get. Called with applyMu held.
+func (s *Server) push(ctx context.Context, state endpoint.ControlState, u store.User, password string) (uint64, error) {
+	expiresAt, quotaBytes := u.Policy.ExpiresAt, u.Policy.QuotaBytes
+	if !state.Capabilities["durable_quotas"] {
+		quotaBytes = 0
+	}
+	if !state.Capabilities["expiry"] {
+		expiresAt = ""
+	}
+	applied, err := s.control.Upsert(ctx, state.Generation, endpoint.ManagedUser{ID: u.ID, Username: u.Username, Password: password, Enabled: u.Policy.Enabled, DownloadMbps: u.Policy.DownloadMbps, UploadMbps: u.Policy.UploadMbps, ExpiresAt: expiresAt, QuotaBytes: quotaBytes, Revision: u.DesiredRevision})
+	if err != nil {
+		return 0, err
+	}
+	confirmed := false
+	for _, live := range applied.Users {
+		if live.ID == u.ID && live.Username == u.Username && live.Revision == u.DesiredRevision && live.Enabled == u.Policy.Enabled && live.DownloadMbps == u.Policy.DownloadMbps && live.UploadMbps == u.Policy.UploadMbps && live.ExpiresAt == expiresAt && live.QuotaBytes == quotaBytes {
+			confirmed = true
+		}
+	}
+	if !confirmed {
+		return 0, errAcknowledgement
+	}
+	if err = s.db.MarkApplied(ctx, s.cfg.Admin, u.ID, u.DesiredRevision); err != nil {
+		return 0, errNotRecorded
+	}
+	return applied.Generation, nil
+}
+
+func pushProblem(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errAcknowledgement):
+		problem(w, 502, "endpoint_acknowledgement_mismatch")
+	case errors.Is(err, errNotRecorded):
+		problem(w, 500, "applied_but_reconciliation_required")
+	default:
+		controlProblem(w, err)
+	}
+}
+
 func controlProblem(w http.ResponseWriter, err error) {
 	var e *endpoint.ControlError
 	if errors.As(err, &e) {

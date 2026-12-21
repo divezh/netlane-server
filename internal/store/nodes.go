@@ -61,7 +61,10 @@ func (s *Store) CreateInvite(ctx context.Context, actor string, now time.Time) (
 	return code, expires, tx.Commit()
 }
 
-// JoinNode spends an invitation code and registers a node; it returns the node token.
+// JoinNode spends an invitation code and registers a node; it returns the node token. A domain that is
+// already a node is that node coming back (a reinstalled or moved VPS, a lost token): it keeps its id, and
+// with it the groups, the server routes, the traffic history and the users' passwords for this node. The
+// former token stops working.
 func (s *Store) JoinNode(ctx context.Context, code string, j NodeJoin, now time.Time) (Node, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -77,6 +80,27 @@ func (s *Store) JoinNode(ctx context.Context, code string, j NodeJoin, now time.
 		return Node{}, "", ErrInvalidInvite
 	}
 	token := security.Token(32)
+	known, err := scanNode(tx.QueryRowContext(ctx, "SELECT "+nodeColumns+" FROM nodes WHERE domain=? ORDER BY last_seen_at DESC,created_at DESC LIMIT 1", j.Domain))
+	if err == nil {
+		// The name and country set in the panel win; the ones given at join only fill the gaps.
+		if known.Name == "" {
+			known.Name = j.Name
+		}
+		if known.Country == "" {
+			known.Country = j.Country
+		}
+		known.EndpointVersion, known.AppliedRevision = j.EndpointVersion, 0
+		if _, err = tx.ExecContext(ctx, "UPDATE nodes SET token_hash=?,name=?,country=?,endpoint_version=?,applied_revision=0 WHERE id=?", secretHash(token), known.Name, known.Country, known.EndpointVersion, known.ID); err != nil {
+			return Node{}, "", err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO audit(happened_at,actor,action,target) VALUES(?,?,?,?)", stamp, "node", "node.rejoined", known.ID); err != nil {
+			return Node{}, "", err
+		}
+		return known, token, tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Node{}, "", err
+	}
 	node := Node{ID: security.Token(16), Name: j.Name, Country: j.Country, Domain: j.Domain, CreatedAt: stamp, EndpointVersion: j.EndpointVersion}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO nodes(id,name,country,domain,token_hash,created_at,endpoint_version) VALUES(?,?,?,?,?,?,?)", node.ID, node.Name, node.Country, node.Domain, secretHash(token), stamp, node.EndpointVersion); err != nil {
 		return Node{}, "", err

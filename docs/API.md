@@ -32,9 +32,9 @@
 | POST | `/api/v1/users/groups` | JSON `user_ids`, `group_id`; переводит выбранных, возвращает `moved` |
 | GET | `/api/v1/endpoint/control` | Состояние управления и подтверждённые ревизии, без паролей |
 | GET | `/api/v1/usage?month=YYYY-MM&after=ID` | Сохраняемый месячный расход и итоги, до 100 строк с курсором |
-| POST | `/api/v1/users/{id}/subscription` | JSON `rotate` (bool); возвращает `url` ссылки подписки и `qr` (SVG data URI). Без `rotate` повторно показывает ту же ссылку, с `rotate: true` — новую, старая перестаёт работать |
+| POST | `/api/v1/users/{id}/subscription` | JSON `rotate` (bool); возвращает `url` ссылки подписки и `qr` (SVG data URI). Без `rotate` повторно показывает ту же ссылку, с `rotate: true` меняет и ссылку, и пароль VPN, сразу применяет их и обрывает сессии; `offline_nodes` — ноды без связи, где старый пароль действует до их возвращения; 409 `apply_pending_first` при неприменённых правках, 502 `rotated_not_applied`, если движок не подтвердил новый пароль |
 | GET | `/api/v1/nodes` | Ноды: название, страна, домен, `last_seen_at`, `online` (связь за 2 минуты), `applied_revision`; `users_revision` main |
-| POST | `/api/v1/nodes/invite` | Команда установки ноды с одноразовым кодом на 24 часа; 409 `quota_set_remove_first` со списком `users`, если у кого-то есть квота |
+| POST | `/api/v1/nodes/invite` | Команда установки ноды с одноразовым кодом на 24 часа (`command`) и команда для уже установленной ноды (`rejoin_command`); 409 `quota_set_remove_first` со списком `users`, если у кого-то есть квота |
 | PUT | `/api/v1/nodes/{id}` | JSON `name`, `country` (две буквы); меняет название и флаг локации в подписках, id локации сохраняется; 400 `invalid_node_identity` |
 | DELETE | `/api/v1/nodes/{id}` | Отзывает токен ноды; 204 |
 | GET | `/api/v1/statistics?period=24h&day=YYYY-MM-DD` | История и ресурсы главного сервера, расход за 24ч и уникальные токены подписки за UTC-день; [подробности](STATISTICS.md) |
@@ -52,7 +52,7 @@
 
 | Метод | Путь | Поведение |
 |---|---|---|
-| POST | `/<prefix>/node/join` | `{code, name, country, domain, endpoint_version}` → `{node_id, node_token}` |
+| POST | `/<prefix>/node/join` | `{code, name, country, domain, endpoint_version}` → `{node_id, node_token}`; домен, который уже есть среди нод, сохраняет свой `node_id`, а прежний токен отзывается |
 | POST | `/<prefix>/node/sync` | `Authorization: Bearer <token>`, отчёт `{revision, users, usage, presence, acked_commands, endpoint_version}`; долгий опрос до 25 с (с заголовком `X-Sync-Poll: 1` — ответ сразу); ответ `{revision, users, commands}` или `{revision, unchanged: true}`; 401 только для неизвестного или отозванного токена, без токена — ответ сайта-приманки. `users` содержит только пользователей групп, покрывающих эту ноду |
 | GET | `/<prefix>/sub/<token>` | `{version: 1, name, update_hours, servers: [{id, name, country, link}]}` — main и ноды группы на связи (синхронизация за 2 минуты), `update_hours` = 12; пустой список для выключенного пользователя. С 0.5.18 — блок `account` без учётных данных: `status` (`active`, `pending` — ещё не применён, `disabled`, `expired`, `exhausted` — квота месяца исчерпана), `expires_at` при сроке, `quota_bytes`, `quota_used_bytes` и `quota_month` при квоте (только с управляемым endpoint главного сервера) |
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/divezh/netlane-server/internal/qrcode"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -89,7 +90,10 @@ func (s *Server) inviteNode(w http.ResponseWriter, r *http.Request) {
 	}
 	join := "https://" + s.cfg.Domain + "/" + s.cfg.SyncPrefix + "/node/join#" + code
 	command := `cd /root && ` + update.VerifyCommand() + ` && netlane_node_dir=$(mktemp -d /root/netlane-node.XXXXXX) && tar -xzf trusttunnel-dev.tar.gz -C "$netlane_node_dir" && bash "$netlane_node_dir/setup.sh" --join '` + join + "'"
-	respond(w, 200, map[string]any{"command": command, "expires_at": expires.Format(time.RFC3339)})
+	// An installed node that lost its token. The agent is stopped first: with the former token it would be
+	// refused and would drop its users.
+	rejoin := `systemctl stop trusttunnel-node; runuser -u trusttunnel-admin -- /opt/trusttunnel-admin/bin/trusttunnel-admin rejoin --url '` + join + `'; systemctl start trusttunnel-node`
+	respond(w, 200, map[string]any{"command": command, "rejoin_command": rejoin, "expires_at": expires.Format(time.RFC3339)})
 }
 
 // updateNode changes the name and country clients show for a node.
@@ -264,14 +268,92 @@ func (s *Server) subscriptionLink(w http.ResponseWriter, r *http.Request, u stor
 		problem(w, 409, "sync_prefix_missing")
 		return
 	}
-	token, err := s.db.Subscription(r.Context(), s.cfg.Admin, u.ID, input.Rotate)
+	if input.Rotate {
+		s.rotateAccess(w, r, u)
+		return
+	}
+	token, err := s.db.Subscription(r.Context(), s.cfg.Admin, u.ID, false)
 	if err != nil {
 		problem(w, 500, "storage_error")
 		return
 	}
+	respond(w, 200, s.subscriptionAnswer(token))
+}
+
+func (s *Server) subscriptionAnswer(token string) map[string]any {
 	url := "https://" + s.cfg.Domain + "/" + s.cfg.SyncPrefix + "/sub/" + token
 	picture, _ := qrcode.DataURI(url)
-	respond(w, 200, map[string]string{"url": url, "qr": picture})
+	return map[string]any{"url": url, "qr": picture}
+}
+
+// rotateAccess replaces the user's VPN password together with the subscription link and applies it: the
+// former link, profiles and sessions stop working. The engine itself ends the sessions of a user whose
+// password changed, here and on the nodes. Called with applyMu held.
+func (s *Server) rotateAccess(w http.ResponseWriter, r *http.Request, u store.User) {
+	ctx := r.Context()
+	// Applying the password applies the whole user: unapplied edits must not slip through with it.
+	if u.AppliedRevision != 0 && u.AppliedRevision != u.DesiredRevision {
+		problem(w, 409, "apply_pending_first")
+		return
+	}
+	// Asked before anything is saved: without the endpoint the former password would keep working.
+	state, err := s.control.Status(ctx)
+	if err != nil {
+		controlProblem(w, err)
+		return
+	}
+	token, err := s.db.RotateAccess(ctx, s.cfg.Admin, u.ID, u.DesiredRevision)
+	if err != nil {
+		problem(w, 500, "storage_error")
+		return
+	}
+	out := s.subscriptionAnswer(token)
+	// A user who was never applied has no access to replace: «Применить» gives the new password.
+	if u.AppliedRevision == 0 {
+		respond(w, 200, out)
+		return
+	}
+	fresh, password, err := s.db.Managed(ctx, u.ID)
+	if err == nil {
+		_, err = s.push(ctx, state, fresh, password)
+	}
+	if err != nil {
+		log.Printf("users: the new password of %s is saved but not applied: %v", u.ID, err)
+		problem(w, 502, "rotated_not_applied")
+		return
+	}
+	s.hub.Notify()
+	// A node that is off line keeps the former password until it is back: the owner has to know.
+	offline, err := s.offlineNodes(ctx, u.ID)
+	if err != nil {
+		log.Printf("users: nodes of %s: %v", u.ID, err)
+	}
+	out["offline_nodes"] = offline
+	respond(w, 200, out)
+}
+
+// offlineNodes names the user's nodes that cannot receive a change now.
+func (s *Server) offlineNodes(ctx context.Context, userID string) ([]string, error) {
+	names := []string{}
+	nodes, err := s.db.ListNodes(ctx)
+	if err != nil {
+		return names, err
+	}
+	locations, err := s.db.LocationsForUser(ctx, userID)
+	if err != nil {
+		return names, err
+	}
+	for _, n := range nodes {
+		if online(n, time.Now()) || !store.CoversLocation(locations, n.ID) {
+			continue
+		}
+		name := n.Name
+		if name == "" {
+			name = n.Domain
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }
 
 // addNodeUsage adds what nodes reported for the month to the endpoint's usage report.
