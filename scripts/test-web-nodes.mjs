@@ -50,7 +50,6 @@ try{
  await page.click('[data-close=editor]');
  // Subscription link in the profile dialog.
  await page.click('#user-list [data-action=profile]');
- await page.click('#subscription-show');
  await page.waitForSelector('#subscription-result:not([hidden])');
  const sub=await page.inputValue('#subscription-url');
  assert.match(sub,/^https:\/\/[^/]+\/[a-z2-7]{26}\/sub\/[A-Za-z0-9_-]+$/);

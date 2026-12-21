@@ -35,7 +35,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("команды: setup, serve, join, node, doctor, passwd, reset-2fa, version")
+		return errors.New("команды: setup, serve, join, rejoin, node, doctor, passwd, reset-2fa, version")
 	}
 	if args[0] == "version" {
 		fmt.Println(version)
@@ -48,7 +48,7 @@ func run(args []string) error {
 	dataDir := fs.String("data-dir", "/var/lib/trusttunnel-admin", "каталог базы")
 	controlSocket := fs.String("control-socket", "", "локальный сокет управляемого endpoint (для разработки)")
 	passwordStdin := fs.Bool("password-stdin", false, "читать пароль из stdin для автоматизированной установки")
-	joinURL := fs.String("url", "", "ссылка подключения ноды из панели (join)")
+	joinURL := fs.String("url", "", "ссылка подключения ноды из панели (join, rejoin)")
 	nodeName := fs.String("name", "", "название ноды в профилях (join)")
 	nodeCountry := fs.String("country", "", "страна ноды, две латинские буквы (join)")
 	endpointVersion := fs.String("endpoint-version", "", "версия движка TrustTunnel (join)")
@@ -137,6 +137,9 @@ func run(args []string) error {
 	cfg, err := config.Load(*path)
 	if err != nil {
 		return err
+	}
+	if args[0] == "rejoin" {
+		return rejoinNode(cfg, *joinURL, &http.Client{Timeout: 30 * time.Second})
 	}
 	if args[0] == "node" {
 		if !cfg.IsNode() {

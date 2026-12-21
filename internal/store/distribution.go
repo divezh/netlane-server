@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"regexp"
 	"time"
 
 	"github.com/divezh/netlane-server/internal/security"
@@ -44,6 +45,7 @@ type PresenceRow struct {
 	LastSeenAt string `json:"last_seen_at"`
 	LastIP     string `json:"last_ip,omitempty"`
 	Sessions   uint64 `json:"sessions,omitempty"`
+	Transport  string `json:"transport,omitempty"`
 }
 
 type NodePresence struct {
@@ -51,7 +53,11 @@ type NodePresence struct {
 	Name     string `json:"name"`
 	IP       string `json:"ip,omitempty"`
 	Sessions uint64 `json:"sessions,omitempty"`
+	// Transport is «HTTP/2», «HTTP/3» or both; empty from nodes before 0.9.0.
+	Transport string `json:"transport,omitempty"`
 }
+
+var validTransport = regexp.MustCompile(`^HTTP/[123]( \+ HTTP/[123]){0,2}$`)
 
 // NodeReport is what a node sends with every sync.
 type NodeReport struct {
@@ -241,9 +247,12 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 		if p.Sessions > 10000000 {
 			p.Sessions = 0
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO node_presence(node_id,user_id,ip,sessions) SELECT ?,id,?,? FROM users WHERE id=?
+		if !validTransport.MatchString(p.Transport) {
+			p.Transport = ""
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO node_presence(node_id,user_id,ip,sessions,transport) SELECT ?,id,?,?,? FROM users WHERE id=?
  ON CONFLICT(node_id,user_id) DO UPDATE SET ip=CASE WHEN node_presence.ip='' THEN excluded.ip ELSE node_presence.ip END,
- sessions=MAX(node_presence.sessions,excluded.sessions)`, nodeID, p.LastIP, p.Sessions, p.UserID); err != nil {
+ sessions=MAX(node_presence.sessions,excluded.sessions)`, nodeID, p.LastIP, p.Sessions, p.Transport, p.UserID); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO presence(user_id,last_seen_at,last_ip) SELECT id,?,? FROM users WHERE id=?
@@ -262,7 +271,7 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 
 // ActiveNodePresence lists connections from each node's latest presence snapshot.
 func (s *Store) ActiveNodePresence(ctx context.Context, since time.Time) (map[string][]NodePresence, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.user_id, n.id, COALESCE(NULLIF(n.name,''),n.domain), p.ip, p.sessions
+	rows, err := s.db.QueryContext(ctx, `SELECT p.user_id, n.id, COALESCE(NULLIF(n.name,''),n.domain), p.ip, p.sessions, p.transport
  FROM node_presence p JOIN nodes n ON n.id=p.node_id
  WHERE n.last_seen_at >= ? ORDER BY n.name,n.domain,n.id`, since.UTC().Format(time.RFC3339))
 	if err != nil {
@@ -273,7 +282,7 @@ func (s *Store) ActiveNodePresence(ctx context.Context, since time.Time) (map[st
 	for rows.Next() {
 		var userID string
 		var connection NodePresence
-		if err := rows.Scan(&userID, &connection.NodeID, &connection.Name, &connection.IP, &connection.Sessions); err != nil {
+		if err := rows.Scan(&userID, &connection.NodeID, &connection.Name, &connection.IP, &connection.Sessions, &connection.Transport); err != nil {
 			return nil, err
 		}
 		active[userID] = append(active[userID], connection)

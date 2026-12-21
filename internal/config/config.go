@@ -229,11 +229,17 @@ func Save(path string, c Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	stat, err := os.Stat(path)
+	data, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(c)
+	return ReplaceFile(path, append(data, '\n'), path)
+}
+
+// ReplaceFile writes a private file by rename, never half-written, with the owner of the file «like»:
+// root may run the command, but the service must still read the result.
+func ReplaceFile(path string, data []byte, like string) error {
+	stat, err := os.Stat(like)
 	if err != nil {
 		return err
 	}
@@ -256,7 +262,7 @@ func Save(path string, c Config) error {
 	if err = keepOwner(f, stat); err != nil {
 		return err
 	}
-	if _, err = f.Write(append(data, '\n')); err != nil {
+	if _, err = f.Write(data); err != nil {
 		return err
 	}
 	if err = f.Sync(); err != nil {

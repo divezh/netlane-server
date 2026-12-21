@@ -213,7 +213,7 @@ try {
   users[0].active_nodes=['Warsaw'];
   users[0].node_connections=[{node_id:'wars-backup',name:'Warsaw',ip:'203.0.113.8',country:'DE',sessions:1}];
   users[1].active_nodes=['Warsaw'];
-  users[1].node_connections=[{node_id:'wars',name:'Warsaw',ip:'203.0.113.7',country:'BY',sessions:3}];
+  users[1].node_connections=[{node_id:'wars',name:'Warsaw',ip:'203.0.113.7',country:'BY',sessions:3,transport:'HTTP/3'}];
   clients = [{username:'employee',sessions:2,ip:'198.51.100.10',country:'US',inbound:15360,outbound:30720}];
   await page.evaluate(()=>load());
   // The location picker is a button with a popover, not a select.
@@ -237,7 +237,7 @@ try {
   const nodeCell=page.locator('td[data-label="Подключение"]');
   assert.equal(await nodeCell.locator('.ip').textContent(),'203.0.113.7');
   assert.equal(await nodeCell.locator('.flag-emoji').getAttribute('src'),'/twemoji/1f1e7-1f1fe.svg');
-  assert.match(await nodeCell.textContent(),/3 транспортных соединения/);
+  assert.match(await nodeCell.textContent(),/HTTP\/3/);
   await page.evaluate(()=>load());
   assert.equal(await page.locator('.user-check[data-select]').count(),1);
   await page.goBack();

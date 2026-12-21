@@ -58,7 +58,7 @@ dialog{width:min(540px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overfl
 #profile-form label{margin-top:0}
 #profile-form .transport-help{margin-top:8px}
 #subscription-url{font-family:monospace;font-size:12px}
-#node-command{width:100%;font-family:monospace;font-size:12.5px;resize:vertical;overflow-wrap:anywhere}
+#node-command,#node-rejoin{display:block;box-sizing:border-box;width:100%;font-family:monospace;font-size:12.5px;resize:vertical;overflow-wrap:anywhere}
 .node-table td:first-child{white-space:nowrap}
 #node-details{box-sizing:border-box;inset:0 0 0 auto;margin:0;width:min(100%,600px);max-width:none;height:100dvh;max-height:none;border-radius:8px 0 0 8px}
 #node-details .dialog-head p{margin:4px 0 0;overflow-wrap:anywhere}
@@ -398,3 +398,5 @@ input[type=date]::-webkit-datetime-edit-text{padding:0}input[type=date]::-webkit
 @media(max-width:980px){.statistics-metrics.stat-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.statistics-metrics.stat-cards .stat{border-right:1px solid var(--border)}}
 @media(max-width:750px){.statistics-grid{grid-template-columns:1fr}}
 @media(max-width:640px){.statistics-metrics.stat-cards{gap:9px}.statistics-metrics.stat-cards .stat{padding:12px;border-right:1px solid var(--border)}.statistics-metrics.stat-cards .stat:first-child{padding-left:12px}.statistics-metrics.stat-cards .stat .value{font-size:22px}.stat-spark,.stat-meter{display:none}}
+.more-options>summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:18px}
+.more-options.profile-single>summary{margin-top:0}

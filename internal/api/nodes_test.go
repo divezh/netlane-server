@@ -11,12 +11,19 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/divezh/netlane-server/internal/config"
 	"github.com/divezh/netlane-server/internal/endpoint"
 	"github.com/divezh/netlane-server/internal/store"
+)
+
+// What fakeEndpoint got last for each user id, and whether it refuses upserts now.
+var (
+	fakePasswords       sync.Map
+	fakeEndpointRefuses atomic.Bool
 )
 
 // fakeEndpoint answers status, upsert and disconnect like the managed endpoint.
@@ -50,6 +57,17 @@ func fakeEndpoint(t *testing.T, path string) *sync.Mutex {
 				switch req.Op {
 				case "upsert":
 					u := req.User
+					if fakeEndpointRefuses.Load() {
+						json.NewEncoder(conn).Encode(map[string]any{"ok": false, "error": "state_write_failed"})
+						return
+					}
+					fakePasswords.Store(u.ID, u.Password)
+					for i, live := range state.Users {
+						if live.ID == u.ID {
+							state.Users = append(state.Users[:i], state.Users[i+1:]...)
+							break
+						}
+					}
 					state.Users = append(state.Users, endpoint.AppliedUser{ID: u.ID, Username: u.Username, Enabled: u.Enabled, DownloadMbps: u.DownloadMbps, UploadMbps: u.UploadMbps, ExpiresAt: u.ExpiresAt, Revision: u.Revision})
 					state.Generation++
 				case "disconnect":
@@ -255,5 +273,75 @@ func TestDeleteNodeWakesWaiters(t *testing.T) {
 	}
 	if !f.hub.Wait(context.Background(), ticket, 100*time.Millisecond) {
 		t.Fatal("deleted node keeps waiting in its long poll")
+	}
+}
+
+// Replacing the access replaces the password too: whoever fetched the former link loses the VPN itself.
+func TestRotateReplacesPasswordAndLink(t *testing.T) {
+	f := newPanelFixture(t)
+	ctx := context.Background()
+	f.addNode(t, "Alive", time.Now())
+	f.addNode(t, "Away", time.Now().Add(-time.Hour))
+	_, out := f.client.call("POST", "/api/v1/users", `{"username":"alex","password":"first-password-123","group_id":"all","policy":{"enabled":true}}`, f.csrf)
+	id := out["user"].(map[string]any)["id"].(string)
+	path := "/api/v1/users/" + id
+	if status, out := f.client.call("POST", path+"/apply", `{}`, f.csrf); status != 200 {
+		t.Fatal(status, out)
+	}
+	_, out = f.client.call("POST", path+"/subscription", `{}`, f.csrf)
+	oldURL := out["url"].(string)
+	oldToken := oldURL[strings.LastIndex(oldURL, "/")+1:]
+	before, _ := f.db.UsersRevision(ctx)
+
+	status, out := f.client.call("POST", path+"/subscription", `{"rotate":true}`, f.csrf)
+	if status != 200 || out["url"] == oldURL {
+		t.Fatal(status, out)
+	}
+	if names := strings.Join(toStrings(out["offline_nodes"]), ","); names != "Away" {
+		t.Fatalf("off-line nodes: %q", names)
+	}
+	applied, err := f.db.DistributedUserByID(ctx, id)
+	if err != nil || applied.Password == "first-password-123" || len(applied.Password) < 24 {
+		t.Fatalf("nodes and subscriptions still get the former password: %v", err)
+	}
+	if sent, _ := fakePasswords.Load(id); sent != applied.Password {
+		t.Fatal("the endpoint got another password")
+	}
+	if _, err = f.db.UserBySubscription(ctx, oldToken); err == nil {
+		t.Fatal("the former link still works")
+	}
+	if after, _ := f.db.UsersRevision(ctx); after <= before {
+		t.Fatal("nodes were not told")
+	}
+	u, _, _ := f.db.Managed(ctx, id)
+	if u.DesiredRevision != 2 || u.AppliedRevision != 2 {
+		t.Fatalf("revisions %d/%d", u.DesiredRevision, u.AppliedRevision)
+	}
+
+	// Unapplied edits are not applied behind the owner's back.
+	f.client.call("PUT", path, `{"expected_revision":2,"policy":{"enabled":false}}`, f.csrf)
+	if status, out = f.client.call("POST", path+"/subscription", `{"rotate":true}`, f.csrf); status != 409 || out["error"] != "apply_pending_first" {
+		t.Fatal(status, out)
+	}
+	if status, out = f.client.call("POST", path+"/apply", `{}`, f.csrf); status != 200 {
+		t.Fatal(status, out)
+	}
+
+	// The endpoint refuses: the panel says so, and «Применить» finishes the change.
+	current, _ := f.db.DistributedUserByID(ctx, id)
+	fakeEndpointRefuses.Store(true)
+	defer fakeEndpointRefuses.Store(false)
+	if status, out = f.client.call("POST", path+"/subscription", `{"rotate":true}`, f.csrf); status != 502 || out["error"] != "rotated_not_applied" {
+		t.Fatal(status, out)
+	}
+	if still, _ := f.db.DistributedUserByID(ctx, id); still.Password != current.Password {
+		t.Fatal("the subscription offers a password the endpoint does not have")
+	}
+	fakeEndpointRefuses.Store(false)
+	if status, out = f.client.call("POST", path+"/apply", `{}`, f.csrf); status != 200 {
+		t.Fatal(status, out)
+	}
+	if finished, _ := f.db.DistributedUserByID(ctx, id); finished.Password == current.Password {
+		t.Fatal("apply did not deliver the new password")
 	}
 }

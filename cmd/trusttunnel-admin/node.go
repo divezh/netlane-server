@@ -131,6 +131,46 @@ func joinNode(path, joinURL, domain, name, country, dataDir, endpointVersion str
 	return nil
 }
 
+// rejoinNode gives an installed node a new token (the former one was lost or refused) or moves it to
+// another main server. Main recognises the domain and keeps the node's id, if it was not deleted there.
+func rejoinNode(cfg config.Config, joinURL string, client *http.Client) error {
+	if !cfg.IsNode() {
+		return errors.New("эта конфигурация не нода: rejoin выполняется на ноде")
+	}
+	mainURL, _, ok := strings.Cut(joinURL, "/node/join")
+	if !ok {
+		return errors.New("укажите --url: ссылку https://…/node/join#код из панели («Ноды → Добавить ноду»)")
+	}
+	next := cfg
+	next.MainURL = mainURL
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// Name and country stay as the panel has them.
+	_, token, err := node.Join(ctx, client, joinURL, store.NodeJoin{Domain: cfg.Domain, EndpointVersion: engineVersion()})
+	if err != nil {
+		return err
+	}
+	failed := func(err error) error {
+		return fmt.Errorf("код использован, но нода не настроена: %w; создайте новый код в панели и повторите", err)
+	}
+	if err = config.ReplaceFile(cfg.NodeTokenFile, []byte(token+"\n"), cfg.Path); err != nil {
+		return failed(err)
+	}
+	if err = config.Save(cfg.Path, next); err != nil {
+		return failed(err)
+	}
+	// The saved revision belongs to the former registration: with it another main could answer
+	// «unchanged», and the node would keep the wrong users.
+	if err = os.Remove(cfg.NodeStateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return failed(err)
+	}
+	fmt.Println("Нода подключена заново. Запустите агент: systemctl restart trusttunnel-node")
+	return nil
+}
+
 func runNode(cfg config.Config) error {
 	data, err := os.ReadFile(cfg.NodeTokenFile)
 	if err != nil {

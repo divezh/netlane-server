@@ -29,6 +29,8 @@ try{
  created=true;
  await page.eval(name=>{const f=document.getElementById('user-form');f.elements.username.value=name;f.requestSubmit(f.querySelector('[type=submit]'));},username);
  if(live)await poll(()=>!document.getElementById('editor').open&&!state.busy);else await poll(()=>document.getElementById('editor-error').textContent.includes('сохранены, но не применены')&&!state.busy);
+ // A created user's link opens by itself.
+ if(live){await poll(()=>document.getElementById('subscription-url').value.includes('/sub/'));await page.eval(()=>document.getElementById('profile').close());}
  await page.eval(()=>{document.getElementById('editor').close();location.hash='users';});
  await poll(()=>!!document.getElementById('search'));
  await focusUser();

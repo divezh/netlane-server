@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,11 +24,12 @@ import (
 const testPrefix = "abcdefghijklmnopqrstuvwxyz"
 
 type syncFixture struct {
-	db   *store.Store
-	hub  *Hub
-	srv  *httptest.Server
-	site http.Handler
-	now  time.Time
+	joined int
+	db     *store.Store
+	hub    *Hub
+	srv    *httptest.Server
+	site   http.Handler
+	now    time.Time
 }
 
 func newSyncFixture(t *testing.T) *syncFixture {
@@ -66,13 +68,19 @@ func (f *syncFixture) siteAnswer(method, path string) (int, string, []byte) {
 	return rec.Code, rec.Header().Get("Server"), rec.Body.Bytes()
 }
 
+// join registers another node: de.example.com, then de2, de3… (the same domain would be the same node).
 func (f *syncFixture) join(t *testing.T) (string, string) {
 	t.Helper()
+	f.joined++
+	domain := "de.example.com"
+	if f.joined > 1 {
+		domain = "de" + strconv.Itoa(f.joined) + ".example.com"
+	}
 	code, _, err := f.db.CreateInvite(context.Background(), "admin", f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, _, body := f.do(t, "POST", "/"+testPrefix+"/node/join", "", `{"code":"`+code+`","name":"Франкфурт","country":"DE","domain":"de.example.com","endpoint_version":"1.0"}`)
+	status, _, body := f.do(t, "POST", "/"+testPrefix+"/node/join", "", `{"code":"`+code+`","name":"Франкфурт","country":"DE","domain":"`+domain+`","endpoint_version":"1.0"}`)
 	if status != 200 {
 		t.Fatalf("join %d %s", status, body)
 	}
