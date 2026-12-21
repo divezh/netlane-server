@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -86,6 +87,9 @@ func TestAdminFactorLogin(t *testing.T) {
 	}
 	if status, _ := login(code); status != 401 {
 		t.Fatal("enrollment code was accepted twice")
+	}
+	if events, err := db.RecentAudit(context.Background(), 0); err != nil || len(events) == 0 || events[0].Action != "auth.second_factor_failed" || events[0].Target != "127.0.0.1" {
+		t.Fatalf("a correct password with a wrong code is not in the journal: %+v %v", events, err)
 	}
 	recovery := codes[0].(string)
 	status, out = login(recovery)

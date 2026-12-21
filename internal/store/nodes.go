@@ -21,6 +21,8 @@ type Node struct {
 	LastSeenAt      string `json:"last_seen_at"`
 	AppliedRevision int64  `json:"applied_revision"`
 	EndpointVersion string `json:"endpoint_version"`
+	// AgentVersion is the node's Netlane release from its last report; empty before 0.8.4.
+	AgentVersion string `json:"agent_version"`
 }
 
 // NodeJoin is what a node tells main when it registers.
@@ -85,11 +87,11 @@ func (s *Store) JoinNode(ctx context.Context, code string, j NodeJoin, now time.
 	return node, token, tx.Commit()
 }
 
-const nodeColumns = "id,name,country,domain,created_at,last_seen_at,applied_revision,endpoint_version"
+const nodeColumns = "id,name,country,domain,created_at,last_seen_at,applied_revision,endpoint_version,agent_version"
 
 func scanNode(row interface{ Scan(...any) error }) (Node, error) {
 	var n Node
-	err := row.Scan(&n.ID, &n.Name, &n.Country, &n.Domain, &n.CreatedAt, &n.LastSeenAt, &n.AppliedRevision, &n.EndpointVersion)
+	err := row.Scan(&n.ID, &n.Name, &n.Country, &n.Domain, &n.CreatedAt, &n.LastSeenAt, &n.AppliedRevision, &n.EndpointVersion, &n.AgentVersion)
 	return n, err
 }
 

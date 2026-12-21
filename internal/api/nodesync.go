@@ -126,6 +126,10 @@ func (h *syncHandler) sync(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_report")
 		return
 	}
+	if len(report.EndpointVersion) > 64 || len(report.AgentVersion) > 64 {
+		problem(w, 400, "invalid_report")
+		return
+	}
 	if report.Statistics != nil && !validNodeStatistics(report.Statistics, h.now()) {
 		problem(w, 400, "invalid_statistics")
 		return

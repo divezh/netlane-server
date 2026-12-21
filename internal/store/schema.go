@@ -58,5 +58,13 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	if err := tx.QueryRow("SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='agent_version'").Scan(&columns); err != nil {
+		return err
+	}
+	if columns == 0 {
+		if _, err := tx.Exec("ALTER TABLE nodes ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
