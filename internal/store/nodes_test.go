@@ -146,7 +146,7 @@ func TestAgentVersionAddedToExistingNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec("ALTER TABLE nodes DROP COLUMN agent_version"); err != nil {
+	if _, err = s.db.Exec("ALTER TABLE nodes DROP COLUMN agent_version; ALTER TABLE nodes DROP COLUMN site; DROP TABLE site_pages"); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

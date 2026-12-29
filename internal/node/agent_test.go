@@ -182,7 +182,7 @@ func TestAgentEndToEnd(t *testing.T) {
 	}
 	defer db.Close()
 	hub := api.NewHub()
-	main := httptest.NewTLSServer(api.SyncHandler(config.Config{Domain: "ams.example.com", SyncPrefix: prefix}, db, hub, decoy.Handler(""), time.Now))
+	main := httptest.NewTLSServer(api.SyncHandler(config.Config{Domain: "ams.example.com", SyncPrefix: prefix}, db, hub, decoy.New(""), time.Now))
 	defer main.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -201,7 +201,7 @@ func TestAgentEndToEnd(t *testing.T) {
 		t.Fatal(nodeID, err)
 	}
 	m := newMem()
-	a := &Agent{MainURL: main.URL + "/" + prefix, Token: token, StatePath: filepath.Join(t.TempDir(), "node.state"), Control: m, HTTP: main.Client()}
+	a := &Agent{MainURL: main.URL + "/" + prefix, Token: token, StatePath: filepath.Join(t.TempDir(), "node.state"), Control: m, HTTP: main.Client(), Site: decoy.Open("", filepath.Join(t.TempDir(), "site-page.html"))}
 	address := "203.0.113.12"
 	a.Clients = func(context.Context) ([]endpoint.Client, error) {
 		return []endpoint.Client{{Username: "alice", Sessions: 1}, {Username: "alice", Sessions: 2, IP: &address}}, nil
@@ -235,6 +235,19 @@ func TestAgentEndToEnd(t *testing.T) {
 	waitFor(t, func() bool { b := blocking(); return b != nil && !*b })
 	apply("bob")
 	waitFor(t, func() bool { return len(m.names()) == 2 })
+	// The page chosen in the panel reaches the node through the long poll, and so does its removal.
+	const page = "<!doctype html><html><body>node page</body></html>"
+	for _, html := range []string{page, ""} {
+		if _, err = db.SetSite(ctx, "admin", nodeID, html, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		hub.Notify()
+		waitFor(t, func() bool { return a.Site.State() == decoy.Hash(html) })
+		waitFor(t, func() bool {
+			nodes, err := db.ListNodes(ctx)
+			return err == nil && len(nodes) == 1 && nodes[0].Site == decoy.Hash(html)
+		})
+	}
 	if err = db.DeleteNode(ctx, "admin", nodeID); err != nil {
 		t.Fatal(err)
 	}

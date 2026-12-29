@@ -29,6 +29,7 @@ func migrate(db *sql.DB) error {
  INSERT OR IGNORE INTO meta(key,value) VALUES('location_statistics_migrated',1);
  CREATE TABLE IF NOT EXISTS subscription_visits(day TEXT NOT NULL,token_hash TEXT NOT NULL,client TEXT NOT NULL,PRIMARY KEY(day,token_hash));
  CREATE INDEX IF NOT EXISTS subscription_visits_token ON subscription_visits(token_hash,day);
+ CREATE TABLE IF NOT EXISTS site_pages(location TEXT PRIMARY KEY, html TEXT NOT NULL, updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS groups(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS group_locations(group_id TEXT NOT NULL, location_id TEXT NOT NULL, PRIMARY KEY(group_id,location_id));
  CREATE TABLE IF NOT EXISTS user_groups(user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL);
@@ -71,6 +72,14 @@ func migrate(db *sql.DB) error {
 	}
 	if columns == 0 {
 		if _, err := tx.Exec("ALTER TABLE nodes ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	if err := tx.QueryRow("SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='site'").Scan(&columns); err != nil {
+		return err
+	}
+	if columns == 0 {
+		if _, err := tx.Exec("ALTER TABLE nodes ADD COLUMN site TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err
 		}
 	}

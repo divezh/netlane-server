@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/divezh/netlane-server/internal/config"
+	"github.com/divezh/netlane-server/internal/decoy"
 	"github.com/divezh/netlane-server/internal/endpoint"
 	"github.com/divezh/netlane-server/internal/security"
 	"github.com/divezh/netlane-server/internal/store"
@@ -126,7 +127,7 @@ func (h *syncHandler) sync(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_report")
 		return
 	}
-	if len(report.EndpointVersion) > 64 || len(report.AgentVersion) > 64 {
+	if len(report.EndpointVersion) > 64 || len(report.AgentVersion) > 64 || len(report.Site) > 64 {
 		problem(w, 400, "invalid_report")
 		return
 	}
@@ -155,6 +156,12 @@ func (h *syncHandler) sync(w http.ResponseWriter, r *http.Request) {
 	if want := h.blockBitTorrent(r.Context()); want != nil && report.BlockBitTorrent != nil && *want != *report.BlockBitTorrent {
 		pending = true
 	}
+	site, err := h.siteForNode(r.Context(), node.ID, report.Site)
+	if err != nil {
+		problem(w, 500, "storage_error")
+		return
+	}
+	pending = pending || site != nil
 	if !pending && (wait == 0 || !h.hub.Wait(r.Context(), ticket, wait)) {
 		if revision, err := h.db.UsersRevision(r.Context()); err == nil && revision == report.Revision {
 			respond(w, 200, map[string]any{"revision": revision, "unchanged": true, "block_bittorrent": h.blockBitTorrent(r.Context())})
@@ -181,7 +188,34 @@ func (h *syncHandler) sync(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "storage_error")
 		return
 	}
-	respond(w, 200, map[string]any{"revision": revision, "users": users, "commands": commands, "block_bittorrent": h.blockBitTorrent(r.Context())})
+	// Asked again: the long poll may have ended because the page changed.
+	if site, err = h.siteForNode(r.Context(), node.ID, report.Site); err != nil {
+		problem(w, 500, "storage_error")
+		return
+	}
+	reply := map[string]any{"revision": revision, "users": users, "commands": commands, "block_bittorrent": h.blockBitTorrent(r.Context())}
+	if site != nil {
+		reply["site"] = site
+	}
+	respond(w, 200, reply)
+}
+
+// NodeSite is the page main gives a node; an empty HTML is the standard site.
+type NodeSite struct {
+	HTML string `json:"html"`
+}
+
+// siteForNode is the page the node has to switch to, or nil when it already shows the right one or
+// is too old to change it.
+func (h *syncHandler) siteForNode(ctx context.Context, nodeID, shown string) (*NodeSite, error) {
+	if shown == "" {
+		return nil, nil
+	}
+	page, err := h.db.Site(ctx, nodeID)
+	if err != nil || decoy.Hash(page.HTML) == shown {
+		return nil, err
+	}
+	return &NodeSite{HTML: page.HTML}, nil
 }
 
 // pending reports whether the node is behind or has commands to run.

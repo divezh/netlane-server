@@ -77,6 +77,9 @@ type Server struct {
 	clientReleaseMu sync.Mutex
 	clientVersion   string
 	clientCheckedAt time.Time
+	// previews are pages being edited, shown in the editor's sandboxed frame; under mu.
+	previews []sitePreview
+	siteMu   sync.Mutex
 }
 
 // New builds the panel. hub wakes nodes on changes; nil makes a private one (tests, no nodes).
@@ -143,6 +146,11 @@ func New(cfg config.Config, db *store.Store, hub *Hub) (http.Handler, error) {
 	mux.Handle("POST /api/v1/nodes/invite", s.auth(http.HandlerFunc(s.inviteNode)))
 	mux.Handle("PUT /api/v1/nodes/{id}", s.auth(http.HandlerFunc(s.updateNode)))
 	mux.Handle("DELETE /api/v1/nodes/{id}", s.auth(http.HandlerFunc(s.deleteNode)))
+	mux.Handle("GET /api/v1/sites/{location}", s.auth(http.HandlerFunc(s.getSite)))
+	mux.Handle("PUT /api/v1/sites/{location}", s.auth(http.HandlerFunc(s.putSite)))
+	mux.Handle("POST /api/v1/site-generator", s.auth(http.HandlerFunc(s.generateSite)))
+	mux.Handle("POST /api/v1/site-preview", s.auth(http.HandlerFunc(s.previewSite)))
+	mux.Handle("GET /api/v1/site-preview/{id}", s.auth(http.HandlerFunc(s.showPreview)))
 	mux.Handle("GET /api/v1/groups", s.auth(http.HandlerFunc(s.listGroups)))
 	mux.Handle("POST /api/v1/groups", s.auth(http.HandlerFunc(s.createGroup)))
 	mux.Handle("PUT /api/v1/groups/{id}", s.auth(http.HandlerFunc(s.updateGroup)))
@@ -169,7 +177,7 @@ func New(cfg config.Config, db *store.Store, hub *Hub) (http.Handler, error) {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		if r.URL.Path == "/" || r.URL.Path == "/app.js" || r.URL.Path == "/app.css" {
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		}
 		if strings.HasPrefix(r.URL.Path, "/preview/") {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'")

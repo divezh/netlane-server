@@ -23,6 +23,8 @@ type Node struct {
 	EndpointVersion string `json:"endpoint_version"`
 	// AgentVersion is the node's Netlane release from its last report; empty before 0.8.4.
 	AgentVersion string `json:"agent_version"`
+	// Site is the page the node shows to strangers (decoy.Hash), from its last report; empty before 0.9.1.
+	Site string `json:"site"`
 }
 
 // NodeJoin is what a node tells main when it registers.
@@ -111,11 +113,11 @@ func (s *Store) JoinNode(ctx context.Context, code string, j NodeJoin, now time.
 	return node, token, tx.Commit()
 }
 
-const nodeColumns = "id,name,country,domain,created_at,last_seen_at,applied_revision,endpoint_version,agent_version"
+const nodeColumns = "id,name,country,domain,created_at,last_seen_at,applied_revision,endpoint_version,agent_version,site"
 
 func scanNode(row interface{ Scan(...any) error }) (Node, error) {
 	var n Node
-	err := row.Scan(&n.ID, &n.Name, &n.Country, &n.Domain, &n.CreatedAt, &n.LastSeenAt, &n.AppliedRevision, &n.EndpointVersion, &n.AgentVersion)
+	err := row.Scan(&n.ID, &n.Name, &n.Country, &n.Domain, &n.CreatedAt, &n.LastSeenAt, &n.AppliedRevision, &n.EndpointVersion, &n.AgentVersion, &n.Site)
 	return n, err
 }
 
@@ -244,6 +246,9 @@ func (s *Store) DeleteNode(ctx context.Context, actor, id string) error {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE source=?", id); err != nil {
 			return err
 		}
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM site_pages WHERE location=?", id); err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO audit(happened_at,actor,action,target) VALUES(?,?,?,?)", time.Now().UTC().Format(time.RFC3339), actor, "node.deleted", id); err != nil {
 		return err

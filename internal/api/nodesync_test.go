@@ -39,7 +39,7 @@ func newSyncFixture(t *testing.T) *syncFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	f := &syncFixture{db: db, hub: NewHub(), site: decoy.Handler(""), now: time.Now().UTC()}
+	f := &syncFixture{db: db, hub: NewHub(), site: decoy.New(""), now: time.Now().UTC()}
 	f.hub.SetIdentity("Амстердам", "NL")
 	cfg := config.Config{Domain: "ams.example.com", SyncPrefix: testPrefix}
 	f.srv = httptest.NewServer(SyncHandler(cfg, db, f.hub, f.site, func() time.Time { return f.now }))

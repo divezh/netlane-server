@@ -69,6 +69,8 @@ type NodeReport struct {
 	Acked           []int64                `json:"acked_commands"`
 	EndpointVersion string                 `json:"endpoint_version"`
 	AgentVersion    string                 `json:"agent_version,omitempty"`
+	// Site is the page the node shows to strangers now (decoy.Hash); empty when it cannot change it.
+	Site string `json:"site,omitempty"`
 	// BlockBitTorrent is what the node's endpoint does now; nil when it cannot block.
 	BlockBitTorrent *bool `json:"block_bittorrent,omitempty"`
 }
@@ -215,7 +217,7 @@ func (s *Store) RecordNodeReport(ctx context.Context, nodeID string, r NodeRepor
 	}
 	defer tx.Rollback()
 	stamp := now.UTC().Format(time.RFC3339)
-	result, err := tx.ExecContext(ctx, "UPDATE nodes SET last_seen_at=?,applied_revision=?,endpoint_version=CASE WHEN ?='' THEN endpoint_version ELSE ? END,agent_version=? WHERE id=?", stamp, r.Revision, r.EndpointVersion, r.EndpointVersion, r.AgentVersion, nodeID)
+	result, err := tx.ExecContext(ctx, "UPDATE nodes SET last_seen_at=?,applied_revision=?,endpoint_version=CASE WHEN ?='' THEN endpoint_version ELSE ? END,agent_version=?,site=? WHERE id=?", stamp, r.Revision, r.EndpointVersion, r.EndpointVersion, r.AgentVersion, r.Site, nodeID)
 	if err != nil {
 		return err
 	}
