@@ -187,14 +187,16 @@ func runNode(cfg config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan error, 1)
-	site := &http.Server{Addr: cfg.DecoyListen, Handler: decoy.Handler(filepath.Join(filepath.Dir(cfg.NodeStateFile), "site")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	dir := filepath.Dir(cfg.NodeStateFile)
+	shown := decoy.Open(filepath.Join(dir, "site"), filepath.Join(dir, "site-page.html"))
+	site := &http.Server{Addr: cfg.DecoyListen, Handler: shown, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		if err := site.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			done <- fmt.Errorf("decoy site: %w", err)
 		}
 	}()
 	defer site.Close()
-	agent := &node.Agent{MainURL: cfg.MainURL, Token: strings.TrimSpace(string(data)), StatePath: cfg.NodeStateFile, Control: control, Clients: metrics.Clients, Version: engineVersion(), AgentVersion: version}
+	agent := &node.Agent{MainURL: cfg.MainURL, Token: strings.TrimSpace(string(data)), StatePath: cfg.NodeStateFile, Control: control, Clients: metrics.Clients, Version: engineVersion(), AgentVersion: version, Site: shown}
 	host := &hoststats.Sampler{}
 	agent.Resources = func() store.Resources { return host.Read(filepath.Dir(cfg.NodeStateFile)) }
 	go func() { done <- agent.Run(ctx) }()

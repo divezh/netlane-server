@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/divezh/netlane-server/internal/api"
+	"github.com/divezh/netlane-server/internal/decoy"
 	"github.com/divezh/netlane-server/internal/endpoint"
 	"github.com/divezh/netlane-server/internal/store"
 )
@@ -42,7 +43,9 @@ type Agent struct {
 	// AgentVersion is this program's release: the panel shows which nodes are behind.
 	AgentVersion string
 	Resources    func() store.Resources
-	statistics   *store.StatisticsObservation
+	// Site is this node's website for strangers; main says what it shows. Nil: not managed.
+	Site       *decoy.Site
+	statistics *store.StatisticsObservation
 
 	revision int64
 	acked    []int64
@@ -58,6 +61,8 @@ type syncReply struct {
 	Commands  []store.Command         `json:"commands"`
 	// BlockBitTorrent is the owner's BitTorrent choice; nil from a main server that predates it.
 	BlockBitTorrent *bool `json:"block_bittorrent"`
+	// Site is the page to show from now on; nil when it stays as it is.
+	Site *api.NodeSite `json:"site"`
 }
 
 var errRevoked = errors.New("node token revoked")
@@ -189,6 +194,14 @@ func (a *Agent) Run(ctx context.Context) error {
 					a.problem = "не применена блокировка торрентов: " + err.Error()
 				}
 			}
+			if reply.Site != nil && a.Site != nil {
+				if err := a.Site.Set(reply.Site.HTML, a.now()); err != nil {
+					a.logf("node: не удалось сменить сайт-заглушку: %v", err)
+					a.problem = "не применён сайт-заглушка: " + err.Error()
+				} else {
+					a.logf("node: сайт-заглушка обновлён")
+				}
+			}
 			if reply.Unchanged {
 				if !a.polling {
 					noteShort(started)
@@ -227,6 +240,9 @@ func (a *Agent) Run(ctx context.Context) error {
 
 func (a *Agent) report(ctx context.Context) store.NodeReport {
 	r := store.NodeReport{Revision: a.revision, Acked: a.acked, EndpointVersion: a.Version, AgentVersion: a.AgentVersion}
+	if a.Site != nil {
+		r.Site = a.Site.State()
+	}
 	var counters map[string]store.Counter
 	seen := map[string]int{}
 	connections := 0

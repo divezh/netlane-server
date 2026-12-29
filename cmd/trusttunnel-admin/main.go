@@ -192,6 +192,21 @@ func run(args []string) error {
 	}
 	defer db.Close()
 	hub := api.NewHub()
+	if cfg.DecoyListen != "" {
+		// The website behind the VPN endpoint: the page set in the panel, else an own site in
+		// <data dir>/site, else the built-in one.
+		hub.Site = decoy.New(filepath.Join(filepath.Dir(cfg.Database), "site"))
+		page, err := db.Site(context.Background(), store.MainLocation)
+		if err != nil {
+			return err
+		}
+		if page.HTML != "" {
+			at, _ := time.Parse(time.RFC3339, page.UpdatedAt)
+			if err = hub.Site.Set(page.HTML, at); err != nil {
+				log.Printf("site: the saved page is not shown: %v", err)
+			}
+		}
+	}
 	ensureGeoIP(cfg)
 	// The panel reports its build to the release channel, so the update card knows what is installed.
 	api.Version = version
@@ -239,11 +254,10 @@ func run(args []string) error {
 			done <- server.ListenAndServe()
 		}
 	}()
-	// The decoy website behind the VPN endpoint: an own site in <data dir>/site replaces the built-in one.
 	var decoyServer *http.Server
 	if cfg.DecoyListen != "" {
 		// Nodes and subscriptions live under the secret prefix; a node's sync is a long poll.
-		site := api.SyncHandler(cfg, db, hub, decoy.Handler(filepath.Join(filepath.Dir(cfg.Database), "site")), time.Now)
+		site := api.SyncHandler(cfg, db, hub, hub.Site, time.Now)
 		decoyServer = &http.Server{Addr: cfg.DecoyListen, Handler: site, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 		go func() {
 			if err := decoyServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
